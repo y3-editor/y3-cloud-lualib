@@ -1,6 +1,10 @@
 ---@class Player
 local M = Class 'Player'
 
+-- 本地模拟服务提供 C 序列化库（与 y3.seri 同格式、字节一致）；线上没有该全局，回落 y3.seri
+local c_seri = serialization_c
+local seri = (type(c_seri) == 'table' and c_seri.encode and c_seri.decode) and c_seri or y3.seri
+
 ---@type table<integer, table>
 local saves = {}
 ---@type table<integer, boolean>
@@ -20,7 +24,7 @@ local function write(role_id)
         return false
     end
 
-    local ok, encoded = pcall(y3.seri.encode, saves[role_id])
+    local ok, encoded = pcall(seri.encode, saves[role_id])
     if not ok then
         log.warn('save: encode failed, role=' .. tostring(role_id))
         return false
@@ -55,7 +59,7 @@ local function read(role_id)
         return
     end
 
-    local ok, decoded = pcall(y3.seri.decode, raw)
+    local ok, decoded = pcall(seri.decode, raw)
     if not ok or type(decoded) ~= 'table' then
         log.warn('save: invalid archive, no write performed, role=' .. tostring(role_id))
         broken[role_id] = true
