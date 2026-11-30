@@ -7,7 +7,7 @@ local M = {}
 function M.reset()
     y3.unit.clear()
     y3.unit.clear_pos()
-    y3.player.save_all()
+    y3.player.save_final()
     y3.player.clear()
     y3.client.rpc.clear_session()
 end
