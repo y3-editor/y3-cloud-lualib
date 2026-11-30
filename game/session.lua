@@ -14,14 +14,14 @@ end
 
 y3.client.rpc.register('$Y3Cloud.Reset', function ()
     if not y3.config.debug then
-        Log.warn('y3.session: reset ignored, debug=false')
+        log.warn('y3.session: reset ignored, debug=false')
         return
     end
 
     y3.client.handshake.new_session()
     M.reset()
     y3.client.handshake.set_ready(true)
-    Log.info('y3.session: session reset, waiting for handshake')
+    log.info('y3.session: session reset, waiting for handshake')
 end)
 
 y3.session = M

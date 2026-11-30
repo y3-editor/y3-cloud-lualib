@@ -2,7 +2,7 @@
 
 y3.client.rpc.register('$Y3Cloud.Reload', function ()
     if not y3.config.debug then
-        Log.warn('y3.reload: reload ignored, debug=false')
+        log.warn('y3.reload: reload ignored, debug=false')
         return
     end
 
@@ -19,10 +19,10 @@ y3.client.rpc.register('$Y3Cloud.Reload', function ()
         end
     end
     if #failed > 0 then
-        Log.error('y3.reload: failed ' .. table.concat(failed, ', '))
+        log.error('y3.reload: failed ' .. table.concat(failed, ', '))
         return
     end
 
     y3.client.handshake.set_ready(true)
-    Log.info('y3.reload: reloaded ' .. #names .. ' modules')
+    log.info('y3.reload: reloaded ' .. #names .. ' modules')
 end)

@@ -41,7 +41,7 @@ function CloudTimer:update(current_ms)
     self.last_ms = current_ms
     self.count = self.count + 1
 
-    xpcall(self.on_timer, Log.error, self, self.count)
+    xpcall(self.on_timer, log.error, self, self.count)
 
     if self.removed then
         return false

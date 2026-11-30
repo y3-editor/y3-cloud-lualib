@@ -84,12 +84,12 @@ function M:accept_pos(x, y, now)
     if speed > limit then
         if not warned_speed[self.uid] then
             warned_speed[self.uid] = true
-            Log.warn('y3.unit.pos: report rejected, uid={} speed={%.1f} limit={%.1f}' % {
+            log.warn('y3.unit.pos: report rejected, uid={} speed={%.1f} limit={%.1f}' % {
                 tostring(self.uid), speed, limit
             })
         end
         if speed_violation then
-            xpcall(speed_violation, Log.error, self, speed, limit)
+            xpcall(speed_violation, log.error, self, speed, limit)
         end
         self:teleport(y3.point(self.current_pos.x, self.current_pos.y))
         return false

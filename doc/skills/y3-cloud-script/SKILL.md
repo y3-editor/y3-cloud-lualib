@@ -228,7 +228,7 @@ save.bag[1001] = true
 
 - `y3.develop.eval`：客户端 `y3.cloud.run(code, cb)` → 云脚本执行，返回第一个返回值；需 `y3.config.debug`
 - 客户端控制台 `~` 前缀：先检查 `y3.cloud.ready`，再调用 `y3.cloud.run` 并回显结果或错误
-- 日志用大写 `Log.info/warn/error`；`Log.info` 经引擎 runtime 注入客户端 `log.info`（日志里表现为 `[ info][[string "<python>"]:5]: [mlscript]: [.\文件:行]:...`），再走 `y3.develop.helper.print` 到开发助手终端；`warn` **不转发**，判据以 `cloud_script/script_log` 为准（链路细节见 cloud-script-native 调试章节）
+- 日志统一用 `log.info/warn/error`（`cloud_script/y3/util/log.lua`，全局 `log`）：参数支持 `...`，逐个 `tostring` 后按制表符拼接，每个级别都返回拼好的文本，`error` / `critical` 返回带 `debug.traceback` 的完整文本（可直接当 `xpcall` handler）；引擎原生 `Log.*` 只在该库内部使用。`log.info` 经引擎 runtime 注入客户端 `log.info`（日志里表现为 `[ info][[string "<python>"]:5]: [mlscript]: [.\文件:行]:...`），再走 `y3.develop.helper.print` 到开发助手终端；`warn` **不转发**，判据以 `cloud_script/script_log` 为准（链路细节见 cloud-script-native 调试章节）
 
 ### 热重载（`.rd`）
 
@@ -279,7 +279,7 @@ y3.game:event_on('玩家-加入', function (_, player) end)
 - 工程事件由库统一派发，业务不直接监听引擎事件：`游戏-初始化`、`游戏-房间结束`（`(reason)`，`reason` 为 `UnsafeMemory` / `UnsafeCostTime` / `UnsafeTimeout` / `DeleteRoom` 或平台原因）、`玩家-加入`（`(player)`）、`玩家-退出`（`(player, reason)`，`reason` 为 `CLIENT_GIVE_UP` / `CONNECTION_LOST` / `kick by server` 等；派发前已置 `player.exited = true`）
 - ⚠️ `event_on` 回调的**第一个参数是 `Trigger`**（`fun(trg, ...)`），事件参数从第二个开始。漏掉它就等于把 `trg` 当业务参数：`function (player)` 拿到的是 trigger，读 `player.role_id` 得 nil → `table index is nil`。一律写成 `function (_, player)`
 - 存档走 `Player:get_save()` 拿表，别自己再包一层 `set`/`get`；解析失败不覆盖旧档
-- 回调一律兜底：事件 / 定时器 / RPC 处理器统一用 `xpcall(fn, Log.error, ...)`，单个回调抛错不许打哑后续事件；业务新写的事件回调、`y3.timer.*` 回调照此处理
+- 回调一律兜底：事件 / 定时器 / RPC 处理器统一用 `xpcall(fn, log.error, ...)`，单个回调抛错不许打哑后续事件；业务新写的事件回调、`y3.timer.*` 回调照此处理
 - base64 用 `y3.base64`；二进制跨端必须 base64（原样上行会丢非法 UTF-8、下行含 `\0` 会打断通道）
 - 给命名空间补接口直接写 `function y3.unit.xxx()`（赋值到命名空间的字段，如 `y3/game/unit/unit_attr.lua`）；**不要**先 `local API = y3.unit` 再 `function API.xxx()`——对类引用赋值会触发 LuaLS `inject-field`，只能在赋值处再补一遍 `---@class Unit.API` 才不报。跨文件的命名空间类（`Unit.API`）只在 `y3/game/unit/init.lua` 声明一次
 - 类型标注跟着实现走，**不写多余的 `---@field`**：实例字段由 `self.x = ...` 赋值自动推导（`Unit` 的 `current_pos` / `is_moving` / `target_pos` 都靠这个，别手写）；**类上的函数更不必写**——`function M:xxx()` / `function y3.player.xxx()` 定义一次，签名和返回类型就推导出来了，`---@field xxx fun(...)` 只是复述（`CloudTimer.on_timer`、`Player.API.attr_drain` 这类重复声明都已删）。签名用 `---@param` / `---@return`。只有推导不出来的才写：纯数据形状（`Unit.Data` 这种只由表字面量构造、无实现可推）；需要明确非空类型时用 `---@type integer` + `M.uid = 0` 在类文件里声明一次

@@ -79,7 +79,7 @@ RegisterEvent('_roomloaded', function (_, _, _, player_guids)
         for _, role_id in ipairs(player_guids) do
             y3.player.get(role_id)
         end
-    end, Log.error)
+    end, log.error)
 end)
 
 RegisterEvent('_playerexit', function (_, role_id, _, reason)
@@ -87,7 +87,7 @@ RegisterEvent('_playerexit', function (_, role_id, _, reason)
         local player = y3.player.get(role_id)
         player.exited = true
         y3.game:event_notify('玩家-退出', player, reason)
-    end, Log.error)
+    end, log.error)
 end)
 
 RegisterEvent('_playerjoin', function (_, role_id)
@@ -98,7 +98,7 @@ RegisterEvent('_playerjoin', function (_, role_id)
         local player = y3.player.get(role_id)
         player.exited = false
         y3.game:event_notify('玩家-加入', player)
-    end, Log.error)
+    end, log.error)
 end)
 
 local function flush()

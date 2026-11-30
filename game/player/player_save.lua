@@ -22,11 +22,11 @@ local function write(role_id)
 
     local ok, encoded = pcall(y3.seri.encode, saves[role_id])
     if not ok then
-        Log.warn('save: encode failed, role=' .. tostring(role_id))
+        log.warn('save: encode failed, role=' .. tostring(role_id))
         return false
     end
     if not MsSaveScriptArchive(role_id, encoded) then
-        Log.warn('save: write failed, role=' .. tostring(role_id))
+        log.warn('save: write failed, role=' .. tostring(role_id))
         return false
     end
     return true
@@ -57,7 +57,7 @@ local function read(role_id)
 
     local ok, decoded = pcall(y3.seri.decode, raw)
     if not ok or type(decoded) ~= 'table' then
-        Log.warn('save: invalid archive, no write performed, role=' .. tostring(role_id))
+        log.warn('save: invalid archive, no write performed, role=' .. tostring(role_id))
         broken[role_id] = true
         saves[role_id] = data or {}
         return
@@ -94,7 +94,7 @@ end
 y3.game:event_on('玩家-加入', function (_, player)
     local role_id = player.role_id
     if frozen[role_id] then
-        Log.info('save: role reused, role=' .. tostring(role_id))
+        log.info('save: role reused, role=' .. tostring(role_id))
     end
     read(role_id)
 end)
@@ -106,7 +106,7 @@ y3.game:event_on('玩家-退出', function (_, player)
         result = write(role_id) and 'ok' or 'fail'
     end
     frozen[role_id] = true
-    Log.info('save: player exit, role=' .. tostring(role_id) .. ', ' .. result)
+    log.info('save: player exit, role=' .. tostring(role_id) .. ', ' .. result)
 end)
 
 y3.game:event_on('游戏-房间结束', function ()

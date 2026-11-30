@@ -13,7 +13,7 @@ local MAX_EVENT_BYTES = 32
 local MAX_MESSAGE_BYTES = 10240
 
 if #EVENT > MAX_EVENT_BYTES then
-    Log.warn('y3.client.rpc: event name too long, bytes=' .. #EVENT)
+    log.warn('y3.client.rpc: event name too long, bytes=' .. #EVENT)
 end
 
 ---@alias PlayerRef integer|{ get_id: fun(self: any): integer }
@@ -56,7 +56,7 @@ end
 local function pack_payload(payload)
     local ok, text = pcall(y3.seri.encode, payload)
     if not ok then
-        Log.warn('y3.client.rpc: encode failed, ' .. tostring(text))
+        log.warn('y3.client.rpc: encode failed, ' .. tostring(text))
         return nil
     end
     return y3.base64.encode(text)
@@ -69,13 +69,13 @@ local function unpack_payload(raw)
     raw = raw:gsub('\\/', '/')
     local text = y3.base64.decode(raw)
     if text == nil then
-        Log.warn('y3.client.rpc: base64 decode failed, len=' .. #raw .. ', head=' .. raw:sub(1, 80))
+        log.warn('y3.client.rpc: base64 decode failed, len=' .. #raw .. ', head=' .. raw:sub(1, 80))
         return nil
     end
 
     local ok, payload = pcall(y3.seri.decode, text)
     if not ok or type(payload) ~= 'table' then
-        Log.warn('y3.client.rpc: decode failed, ' .. tostring(payload))
+        log.warn('y3.client.rpc: decode failed, ' .. tostring(payload))
         return nil
     end
     return payload
@@ -119,10 +119,10 @@ local function flush_send_queue()
         local code = MsSendMlEvent(item.role_id, EVENT, item.body)
         local ok = code == 0
         if not ok then
-            Log.warn('y3.client.rpc: send failed, code=' .. tostring(code) .. ', method=' .. tostring(item.method))
+            log.warn('y3.client.rpc: send failed, code=' .. tostring(code) .. ', method=' .. tostring(item.method))
         end
         if item.on_sent then
-            xpcall(item.on_sent, Log.error, ok, ok and nil or 'send_failed')
+            xpcall(item.on_sent, log.error, ok, ok and nil or 'send_failed')
         end
     end
 end
@@ -145,7 +145,7 @@ local function send(role_id, payload, on_sent)
     -- 下行发 JSON 字符串字面量，客户端事件数据会被解成去掉引号的字符串
     local body = '"' .. text .. '"'
     if #body > MAX_MESSAGE_BYTES then
-        Log.warn('y3.client.rpc: payload too large, method=' .. tostring(payload.m) .. ', bytes=' .. #body)
+        log.warn('y3.client.rpc: payload too large, method=' .. tostring(payload.m) .. ', bytes=' .. #body)
         return false, 'too_large'
     end
 
@@ -171,7 +171,7 @@ local function settle(id, err, data)
         Timer.cancel_timer(entry.timer_id)
     end
     if entry.callback then
-        xpcall(entry.callback, Log.error, err == nil, data, err)
+        xpcall(entry.callback, log.error, err == nil, data, err)
     end
 end
 
@@ -182,7 +182,7 @@ end
 local function respond(role_id, id, result, err)
     local ok, send_err = send(role_id, { i = id, d = result, e = err }, function (sent_ok, sent_err)
         if not sent_ok and sent_err == 'send_failed' then
-            Log.warn('y3.client.rpc: respond failed, id=' .. tostring(id))
+            log.warn('y3.client.rpc: respond failed, id=' .. tostring(id))
         end
     end)
     if not ok and send_err == 'too_large' then
@@ -198,7 +198,7 @@ end
 local function dispatch(role_id, method, data, id)
     local handler = handlers[method]
     if not handler then
-        Log.warn('y3.client.rpc: no handler, method=' .. tostring(method))
+        log.warn('y3.client.rpc: no handler, method=' .. tostring(method))
         if id ~= nil then
             respond(role_id, id, nil, 'no_handler')
         end
@@ -207,7 +207,7 @@ local function dispatch(role_id, method, data, id)
 
     local player = y3.player.get(role_id)
     y3.await.call(function ()
-        local ok, result, err = xpcall(handler, Log.error, player, data, id)
+        local ok, result, err = xpcall(handler, log.error, player, data, id)
         if id == nil then
             return
         end
@@ -238,20 +238,20 @@ end
 ---@param evalue string 客户端发的字符串会被引擎 json.encode 一次，首尾带引号
 local function on_message(role_id, evalue)
     if type(evalue) ~= 'string' or evalue:sub(1, 1) ~= '"' or evalue:sub(-1) ~= '"' then
-        Log.warn('y3.client.rpc: invalid message, role=' .. tostring(role_id) .. ', data=' .. tostring(evalue))
+        log.warn('y3.client.rpc: invalid message, role=' .. tostring(role_id) .. ', data=' .. tostring(evalue))
         return
     end
 
     local payload = unpack_payload(evalue:sub(2, -2))
     if payload == nil then
-        Log.warn('y3.client.rpc: invalid message, role=' .. tostring(role_id))
+        log.warn('y3.client.rpc: invalid message, role=' .. tostring(role_id))
         return
     end
     on_payload(role_id, payload)
 end
 
 RegisterEvent(EVENT, function (_, role_id, _, evalue)
-    xpcall(on_message, Log.error, role_id, evalue)
+    xpcall(on_message, log.error, role_id, evalue)
 end)
 
 ---注册客户端请求 / 通知的处理函数；handler 在协程内执行，返回值作为请求应答
@@ -281,7 +281,7 @@ end
 function M.request(player, method, data, callback)
     local role_id = to_role_id(player)
     if role_id == nil then
-        Log.warn('y3.client.rpc: invalid player, method=' .. tostring(method))
+        log.warn('y3.client.rpc: invalid player, method=' .. tostring(method))
         return 0
     end
 
@@ -308,7 +308,7 @@ end
 function M.notify(player, method, data)
     local role_id = to_role_id(player)
     if role_id == nil then
-        Log.warn('y3.client.rpc: invalid player, method=' .. tostring(method))
+        log.warn('y3.client.rpc: invalid player, method=' .. tostring(method))
         return false
     end
     return send(role_id, { m = method, d = data })

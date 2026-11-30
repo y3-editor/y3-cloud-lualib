@@ -10,6 +10,9 @@ y3 = {}
 
 y3.version = '0.1.0'
 
+---@diagnostic disable-next-line: lowercase-global
+log = require 'y3.util.log'
+
 y3.class = require 'y3.tools.class'
 
 Class        = y3.class.declare
@@ -59,7 +62,7 @@ y3.config = require 'y3.config'
 y3.await.setSleepWaker(function (time, callback)
     y3.timer.wait(time, callback)
 end)
-y3.await.setErrorHandler(Log.error)
+y3.await.setErrorHandler(log.error)
 
 require 'y3.client'
 

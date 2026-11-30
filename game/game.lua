@@ -68,7 +68,7 @@ end
 RegisterEvent('_roomover', function (_, _, _, reason)
     xpcall(function ()
         M:event_notify('游戏-房间结束', reason)
-    end, Log.error)
+    end, log.error)
 end)
 
 return M

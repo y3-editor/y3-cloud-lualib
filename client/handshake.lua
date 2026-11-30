@@ -32,7 +32,7 @@ local function fire_ready()
 
     local list = ready_callbacks
     for i = 1, #list do
-        xpcall(list[i], Log.error)
+        xpcall(list[i], log.error)
     end
 end
 
@@ -98,7 +98,7 @@ y3.client.rpc.register('$Y3Cloud.Hello', function ()
 end)
 
 RegisterEvent('_roomloaded', function ()
-    xpcall(M.set_ready, Log.error, true)
+    xpcall(M.set_ready, log.error, true)
 end)
 
 y3.client.handshake = M

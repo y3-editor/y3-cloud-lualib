@@ -62,7 +62,7 @@ function M:isValidName(name)
     if not self.filter then
         return false
     end
-    local suc, result = xpcall(self.filter, Log.error, name, self)
+    local suc, result = xpcall(self.filter, log.error, name, self)
     if not suc then
         return false
     end
@@ -72,7 +72,7 @@ end
 function M:fire()
     ---@private
     M._reloading = true
-    Log.info('=========== reload start ===========')
+    log.info('=========== reload start ===========')
 
     local beforeReloadCallbacksNoReload = {}
     local afterReloadCallbacksNoReload  = {}
@@ -82,7 +82,7 @@ function M:fire()
         if not willReload then
             beforeReloadCallbacksNoReload[#beforeReloadCallbacksNoReload+1] = data
         end
-        xpcall(data.callback, Log.error, self, willReload)
+        xpcall(data.callback, log.error, self, willReload)
     end
 
     for _, data in ipairs(M.afterReloadCallbacks) do
@@ -111,9 +111,9 @@ function M:fire()
     end
 
     for _, data in ipairs(M.afterReloadCallbacks) do
-        xpcall(data.callback, Log.error, self, self:isValidName(data.name))
+        xpcall(data.callback, log.error, self, self:isValidName(data.name))
     end
-    Log.info('=========== reload finish ===========')
+    log.info('=========== reload finish ===========')
     M._reloading = false
 
     return needReload
@@ -136,7 +136,7 @@ function M.include(modname)
         M.includedNames[#M.includedNames+1] = modname
     end
     M.includeStack[#M.includeStack+1] = modname
-    local suc, result, loaderdata = xpcall(originRequire, Log.error, modname)
+    local suc, result, loaderdata = xpcall(originRequire, log.error, modname)
     M.includeStack[#M.includeStack] = nil
     if not suc then
         return false, nil

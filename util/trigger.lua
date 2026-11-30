@@ -172,7 +172,7 @@ function M:execute(...)
     or self._disable_once then
         return
     end
-    local suc, a, b, c, d = xpcall(self._callback, Log.error, self, ...)
+    local suc, a, b, c, d = xpcall(self._callback, log.error, self, ...)
     if suc then
         return a, b, c, d
     end

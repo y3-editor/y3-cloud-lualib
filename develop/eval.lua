@@ -49,7 +49,7 @@ end
 ---@return string|nil
 local function on_eval(player, data)
     if not config.debug then
-        Log.warn('y3.develop.eval: disabled, role=' .. tostring(player:get_id()))
+        log.warn('y3.develop.eval: disabled, role=' .. tostring(player:get_id()))
         return nil, 'eval_disabled'
     end
 
@@ -61,21 +61,21 @@ local function on_eval(player, data)
         return nil, 'code_too_large'
     end
 
-    Log.info('y3.develop.eval: role=' .. tostring(player:get_id()) .. ' code=' .. preview(code))
+    log.info('y3.develop.eval: role=' .. tostring(player:get_id()) .. ' code=' .. preview(code))
 
     local chunk, load_err = wrap_code(code)
     if not chunk then
-        Log.warn('y3.develop.eval: load error, ' .. tostring(load_err))
+        log.warn('y3.develop.eval: load error, ' .. tostring(load_err))
         return nil, 'load_error: ' .. tostring(load_err)
     end
 
     local packed = table.pack(pcall(chunk))
     if not packed[1] then
-        Log.warn('y3.develop.eval: run error, ' .. tostring(packed[2]))
+        log.warn('y3.develop.eval: run error, ' .. tostring(packed[2]))
         return nil, 'run_error: ' .. tostring(packed[2])
     end
 
-    Log.info('y3.develop.eval: ok')
+    log.info('y3.develop.eval: ok')
     return packed[2]
 end
 
