@@ -53,6 +53,7 @@ description: >
 | `y3.attribute` | 属性系统：`create()` → `define` / `instance` / `set` / `add` / `get` / `modifier` / `event`，支持公式联动、上下限与 touched 记录 |
 | `y3.player` | 玩家命名空间：静态接口 `y3.player.get(role_id)` / `y3.player.all()` / `y3.player.save_flush()` / `y3.player.save_all()`；实例方法在 `Player` 类上（含 `get_save()`） |
 | `y3.unit` | 单位命名空间：`y3.unit.create(key, point, face, owner)` / `get` / `all`、`$Unit.Sync` 广播、`y3.unit.attr_define` 注册单位属性 |
+| `y3.buff` | buff：`register(name, options)` 注册定义，`unit:add_buff` / `find_buff` / `each_buff` / `remove_buff` / `kill_by`，`buff:add_stack` / `set_remaining` / `remove` |
 | `y3.event` | 事件与触发器：`trigger` / `event` / `eventManager` / `customEvent`（对应全局类 `Trigger` / `Event` / `EventManager` / `CustomEvent`）；`Player`、`Unit` 已继承 `CustomEvent`，可 `obj:event_on` / `obj:event_notify` / `obj:event_dispatch` |
 | `y3.gc` | 生命周期回收：`GCHost:bindGC(obj)` 把对象绑到宿主，宿主删除时一并删除；`y3.gc.host()` / `y3.gc.node(fn)` |
 | `y3.game` | 游戏逻辑命名空间（`y3/game/game.lua`）：环境判据 `is_prod()` / `is_debug()` / `allow_test()`；事件总线 `event_on(name, fn)` / `event_notify(name, ...)` / `emit` / `clear_reloadable()`；握手完成派发 `游戏-初始化` |
@@ -191,7 +192,10 @@ unit:get_xy()             -- 同一位置的坐标，返回 x, y 两个数（性
 | `create` | `{ [uid] = { key, x, y, face, owner } }` |
 | `remove` | `{ [uid] = true }` |
 | `attribute` | `{ [uid] = { [属性名] = 值 } }` |
+| `buff` | `{ set = { { uid, id, name, stack, remaining?, duration? } }, remove = { { uid, id } } }`，只含 `to_client` 的 buff |
 | `command` | `{ [uid] = { move_to = {x,y} } }` / `{ teleport = {...} }` / `{ stop = true }`，每次一条，按调用顺序到达 |
+
+`$Unit.GetAll` 返回的每个单位带 `buffs = { { id, name, stack, remaining?, duration? }, ... }`（同样只含 `to_client`）。
 
 寻路段由客户端回传，协议 `$Unit.Pos.Report`（reporter → 云，notify）：
 
@@ -208,6 +212,43 @@ unit:get_xy()             -- 同一位置的坐标，返回 x, y 两个数（性
 - 移速属性可直接接线：`y3.unit.set_move_speed_attr('移速', 容差=1.2)` 内部做两件事——以上限 `属性值 × 容差` 注册 `set_speed_limit_provider`，并给每个单位挂属性事件，移速变化时自动 `update_pos()`（重置校验基准，不过速度校验）。未用该接口时，移速变化（buff / 属性）后需要业务手动调 `unit:update_pos()`；减速时不刷新会因旧区间平均速度超新上限被误判超速拉回
 - 采样超过 1 s 没有更新即视为已停步（`STALE_MOVING_MS`）：客户端重开（`.rr` / 重载游戏）后会断上报，不这样处理云端会一直认为单位在寻路
 - 位置误差上界 ≈ `移动速度 × 采样间隔`（1000 速 / 200 ms ≈ 2 身位），依赖位置的判定要留容差；精确命中仍由客户端算
+
+### buff（y3.buff）
+
+```lua
+---@class Buff.灼烧
+local M = y3.buff.register('灼烧', {
+    max_stack = 5,          -- 不设置 = 不可叠层
+    duplicate_global = true,    -- 默认 false：不同来源各自独立
+    time = 5,               -- 缺省无限
+    pulse = 1,              -- 缺省不触发 on_pulse
+    remove_when_die = true,
+    to_client = true,       -- 下发给客户端（$Unit.Sync.buff）
+})
+
+function M:on_create() end
+function M:on_remove(new_buff) end     -- 被同名新 buff 顶替时收到 new_buff
+function M:on_pulse() end
+function M:on_duplicate(new_buff) end  -- 同名新 buff 来了，旧的怎么办
+function M:on_stack(delta) end
+
+unit:add_buff('灼烧', { source = caster })    -- 返回承接的实例；死亡/未注册返回 nil
+unit:add_buff('灼烧', { time = 3, power = 10 }) -- options 可覆盖 time/pulse，其余字段直接挂到 self.xxx
+unit:find_buff('灼烧')
+for buff in unit:each_buff('灼烧') do end
+unit:remove_buff('灼烧', true)               -- true = 只移除 find_buff 那个
+buff:add_stack(2)                            -- 加层（clamp 到 max_stack），返回实际层数
+buff:set_remaining(3)                        -- nil = 无限，<=0 立即移除
+buff:remove()
+unit:kill_by(killer)                         -- 标记死亡 + 清 remove_when_die + 派发「单位-死亡」
+```
+
+- 来源：`source` 缺省等于 `owner`；叠层只发生在同 `(name, source)` 且 `max_stack > 1`
+- 状态挂在单位的 `BuffManager` 上（`unit:buff_manager()`），`Unit` 上的 buff 方法与下发差量都由它承担
+- 重复施加（`duplicate_global = true`）：每个同名旧实例都触发 `on_duplicate(new)`；回调后新旧都活着就共存，要叠层自己在回调里 `add_stack`
+- 未注册 `on_duplicate` 的默认：可叠层 → 旧 `add_stack(1)` + 新丢弃（返回旧）；不可叠层 → 旧移除（`on_remove(new)`）+ 新上场（返回新）
+- 计时：每 buff 自建 pulse / time 计时器（pulse 先建，同刻先跑 `on_pulse`）；`time` 到期自动移除
+- 单测：`cloud_script/unittest/buff_test.lua`
 
 ## 9. 玩家存档
 

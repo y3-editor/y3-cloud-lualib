@@ -7,8 +7,11 @@
 ---@field y number
 ---@field face? number
 ---@field owner? integer 归属玩家 role_id
+---@field buffs? table[] to_client buff 快照（仅全量拉取时带）
 
 ---@class Unit: CustomEvent, GCHost
+---@field _buff_manager? BuffManager
+---@field dead? boolean
 local M = Class 'Unit'
 Extends('Unit', 'CustomEvent')
 Extends('Unit', 'GCHost')
@@ -38,8 +41,18 @@ local function flush()
     local remove_list = removed
     created = {}
     removed = {}
+
     local attribute = y3.unit.attr_drain()
-    if not next(create_list) and not next(remove_list) and not next(attribute) then
+    local buff_set, buff_remove = {}, {}
+    for _, unit in pairs(cache) do
+        local manager = unit._buff_manager
+        if manager then
+            manager:collect_changes(buff_set, buff_remove)
+        end
+    end
+
+    if not next(create_list) and not next(remove_list) and not next(attribute)
+       and #buff_set == 0 and #buff_remove == 0 then
         return
     end
 
@@ -47,11 +60,20 @@ local function flush()
     for uid, unit in pairs(create_list) do
         payload[uid] = unit:get_sync_data()
     end
-    y3.client.rpc.broadcast('$Unit.Sync', {
+
+    local body = {
         create = payload,
         remove = remove_list,
         attribute = attribute,
-    })
+    }
+    if #buff_set > 0 or #buff_remove > 0 then
+        body.buff = {
+            set = buff_set,
+            remove = buff_remove,
+        }
+    end
+
+    y3.client.rpc.broadcast('$Unit.Sync', body)
 end
 
 ---@param uid integer
@@ -65,6 +87,12 @@ end
 ---移除这个单位
 function M:remove()
     self:mark_moving(false)
+
+    local manager = self._buff_manager
+    if manager then
+        manager:clear()
+    end
+
     cache[self.uid] = nil
     created[self.uid] = nil
     removed[self.uid] = true
@@ -121,12 +149,77 @@ function M:stop()
     self:push_command({ stop = true })
 end
 
+---取该单位的 buff 管理器（首次访问时创建）
+---@return BuffManager
+function M:buff_manager()
+    local manager = self._buff_manager
+    if not manager then
+        manager = New 'BuffManager' (self)
+        self._buff_manager = manager
+    end
+    return manager
+end
+
+---施加 buff
+---@param name string
+---@param options? { source?: Unit, time?: number, pulse?: number, [string]: any }
+---@return Buff?
+function M:add_buff(name, options)
+    return self:buff_manager():add(name, options)
+end
+
+---找最近创建的同名 buff
+---@param name string
+---@return Buff?
+function M:find_buff(name)
+    return self:buff_manager():find(name)
+end
+
+---遍历 buff（快照，已移除的不会返回）
+---@param name? string
+---@return fun():Buff?
+function M:each_buff(name)
+    return self:buff_manager():each(name)
+end
+
+---移除同名 buff；only_one 为真时只移除 find_buff 返回的那个
+---@param name string
+---@param only_one? boolean
+function M:remove_buff(name, only_one)
+    self:buff_manager():remove_buff(name, only_one)
+end
+
+---标记死亡：清理 remove_when_die 的 buff 并派发「单位-死亡」；不自动移除单位
+---@param source? Unit
+function M:kill_by(source)
+    if self.dead then
+        return
+    end
+    self.dead = true
+
+    self:buff_manager():remove_when_die()
+
+    y3.game:emit('单位-死亡', self, source)
+end
+
+---to_client buff 的全量快照
+---@return table[]
+function M:get_buff_sync_list()
+    local manager = self._buff_manager
+    if not manager then
+        return {}
+    end
+    return manager:sync_list()
+end
+
 y3.timer.loop(FLUSH_INTERVAL, flush)
 
 y3.client.rpc.register('$Unit.GetAll', function ()
     local units = {}
     for uid, unit in pairs(cache) do
-        units[uid] = unit:get_sync_data()
+        local data = unit:get_sync_data()
+        data.buffs = unit:get_buff_sync_list()
+        units[uid] = data
     end
     return {
         units = units,
@@ -171,6 +264,11 @@ end
 function y3.unit.clear()
     for _, unit in pairs(cache) do
         unit:mark_moving(false)
+
+        local manager = unit._buff_manager
+        if manager then
+            manager:clear()
+        end
     end
     cache = {}
     created = {}

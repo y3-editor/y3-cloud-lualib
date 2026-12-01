@@ -71,10 +71,11 @@ y3.client.handshake.on_ready(function ()
     y3.game:event_notify('游戏-初始化')
 end)
 
--- 游戏逻辑：玩家 / 单位 / 会话
+-- 游戏逻辑：玩家 / 单位 / 会话 / buff
 require 'y3.game.player'
 require 'y3.game.unit'
 require 'y3.game.session'
+y3.buff = require 'y3.game.buff'
 
 require 'y3.develop'
 
