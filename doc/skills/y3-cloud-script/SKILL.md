@@ -120,6 +120,10 @@ timer:remove()
 
 - `y3.await.sleep` 精度约 10 ms（库内单脉冲推进）
 - `y3.timer` 是自实现调度，不是引擎 `Timer` 对象；引擎 Timer 的回调会绑在创建它的协程上，业务不要直接用
+- **秒制部分与客户端 `y3.ltimer` 同构**（`y3/util/timer.lua` 移植自 `y3/util/local_timer.lua` 去掉帧接口）：毫秒分桶、绝对 `target_ms`（周期不漂移，周期小于 10 ms 脉冲也按真实频率触发）、同毫秒按注册 `id` 排序
+- 超集接口：`pause` / `resume` / `get_remaining_time` / `set_remaining_time` / `get_remaining_count` / `set_remaining_count` / `get_time_out_time` / `set_time_out_time` / `get_elapsed_time` / `is_running` / `pairs`
+- **不提供帧相关接口**（`wait_frame` / `loop_frame` / `current_frame` / `debug_fastward`）：云脚本没有帧概念，一律用秒
+- 测试/压测专用：`y3.timer.advance(ms)` 直接推进虚拟时钟，不依赖真实时间与房间（`cloud_script/unittest/timer_test.lua`）
 
 ## 6. Redis
 

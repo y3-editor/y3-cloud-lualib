@@ -1,121 +1,361 @@
--- 云脚本定时器：参考客户端 y3.ltimer 自实现调度
--- 引擎 Timer 的回调会绑在「创建它的协程」上，业务里在协程内建 Timer 会互相干扰，
--- 所以这里只在入口加载时（主线程）建一个脉冲定时器，用它推进所有业务定时器。
--- 时间单位对外是秒，内部按脉冲累加毫秒。
+-- 逻辑时间计时器：结构移植自客户端 y3/util/local_timer.lua，去掉所有与帧相关的接口
+-- 时间单位对外是秒；由引擎脉冲驱动（TICK_MS），测试可直接调 advance() 推进虚拟时钟
+
+---@class CloudTimer
+---@field package id integer
+---@field private time number
+---@field private count integer
+---@field private on_timer CloudTimer.OnTimer
+---@field private init_ms integer
+---@field private start_ms integer
+---@field private target_ms number
+---@field private removed? boolean
+---@field private pausing? boolean
+---@field private paused_at? number
+---@field private waking_up? boolean
+---@field private queue_index? integer
+---@field private queue_pos? integer
+---@field private include_name? string
+---@field private changed_time_out_time? boolean
+---@overload fun(time: number, count: integer, on_timer: CloudTimer.OnTimer): self
+local M = Class 'CloudTimer'
+
+y3.class.presize(M, 10)
+
+---@alias CloudTimer.OnTimer fun(timer: CloudTimer, count: integer)
 
 local TICK_MS = 10
 
----@class CloudTimer
-local CloudTimer = Class 'CloudTimer'
+---@private
+M.all_timers = setmetatable({}, y3.util.MODE_V)
 
----@type CloudTimer[]
-local timers = {}
+---@private
+M.runned_count = 0
 
-local now_ms = 0
+---@private
+M.total_fixed_ms = 0
 
----@param time number 秒
----@param count integer 触发次数，0 表示无限
----@param on_timer fun(timer: CloudTimer, count: integer)
-function CloudTimer:__init(time, count, on_timer)
-    self.time_ms = math.max(1, math.floor(time * 1000 + 0.5))
-    self.max_count = count
-    self.count = 0
-    self.removed = false
-    self.last_ms = now_ms
+---@private
+M.paused_ms = 0
+
+local cur_ms = 0
+local id = 0
+
+---@type table<integer, { [integer]: CloudTimer, need_sort?: true }>
+local timer_queues = {}
+
+---@param time number
+---@param count integer
+---@param on_timer CloudTimer.OnTimer
+function M:__init(time, count, on_timer)
+    id = id + 1
+
+    self.id = id
+    self.time = time
+    self.count = count
     self.on_timer = on_timer
+    self.include_name = y3.reload and y3.reload.getCurrentIncludeName and y3.reload.getCurrentIncludeName()
+    self.init_ms = cur_ms
+    self.target_ms = cur_ms
+    self.start_ms = cur_ms
 
-    timers[#timers + 1] = self
+    M.all_timers[id] = self
+
+    self:set_time_out()
 end
 
----@param current_ms integer
----@return boolean 是否继续保留
-function CloudTimer:update(current_ms)
-    if self.removed then
-        return false
-    end
-
-    if current_ms - self.last_ms < self.time_ms then
-        return true
-    end
-
-    self.last_ms = current_ms
-    self.count = self.count + 1
-
-    xpcall(self.on_timer, log.error, self, self.count)
-
-    if self.removed then
-        return false
-    end
-    if self.max_count > 0 and self.count >= self.max_count then
-        self:remove()
-        return false
-    end
-    return true
+function M:__del()
+    self.removed = true
+    self:pop()
 end
 
----取消定时器；可从回调内部调用
-function CloudTimer:remove()
-    if self.removed then
+---@private
+function M:set_time_out()
+    if self.removed or self.pausing then
         return
     end
-    self.removed = true
 
-    for i = #timers, 1, -1 do
-        if timers[i] == self then
-            table.remove(timers, i)
-            break
+    local next_time = self.time * (self.runned_count + 1) * 1000
+    self.target_ms = self.init_ms
+                   + next_time
+                   + self.total_fixed_ms
+
+    if self.changed_time_out_time then
+        self.changed_time_out_time = nil
+        local target_ms = cur_ms + self.time * 1000
+        self.total_fixed_ms = self.total_fixed_ms + target_ms - self.target_ms
+        self.target_ms = target_ms
+    end
+
+    self:push()
+end
+
+---@package
+function M:wakeup()
+    if self.removed or self.pausing then
+        return
+    end
+
+    self.runned_count = self.runned_count + 1
+    self.waking_up = true
+    self:execute()
+    self.waking_up = false
+    if self.count > 0 and self.runned_count >= self.count then
+        self:remove()
+    end
+    self.paused_ms = 0
+    self.start_ms = cur_ms
+
+    self:set_time_out()
+end
+
+---立即执行
+function M:execute(...)
+    xpcall(self.on_timer, log.error, self, self.runned_count, ...)
+end
+
+---移除计时器
+function M:remove()
+    Delete(self)
+end
+
+---@package
+function M:push()
+    self:pop()
+    local ms = math.floor(self.target_ms)
+    if ms <= cur_ms then
+        ms = cur_ms + 1
+    end
+    local queue = timer_queues[ms]
+    if not queue then
+        queue = {}
+        timer_queues[ms] = queue
+    end
+    local last = queue[#queue]
+    if last and last.id > self.id then
+        queue.need_sort = true
+    end
+    self.queue_pos = #queue + 1
+    queue[self.queue_pos] = self
+    self.queue_index = ms
+end
+
+---@package
+function M:pop()
+    local ms = self.queue_index
+    local pos = self.queue_pos
+    self.queue_index = nil
+    self.queue_pos = nil
+    if not ms or not pos then
+        return
+    end
+    local queue = timer_queues[ms]
+    if not queue then
+        return
+    end
+    local last = queue[#queue]
+    if last == self then
+        queue[pos] = nil
+        return
+    end
+    queue[pos] = last
+    queue[#queue] = nil
+    last.queue_pos = pos
+    queue.need_sort = true
+end
+
+---暂停计时器
+function M:pause()
+    if self.pausing or self.removed then
+        return
+    end
+    self.pausing = true
+    self.paused_at = cur_ms
+    self:pop()
+end
+
+---恢复计时器
+function M:resume()
+    if not self.pausing or self.removed then
+        return
+    end
+    self.pausing = false
+    local paused_ms = cur_ms - self.paused_at
+    self.paused_ms = self.paused_ms + paused_ms
+    self.total_fixed_ms = self.total_fixed_ms + paused_ms
+
+    if not self.waking_up then
+        self:set_time_out()
+    end
+end
+
+---是否正在运行
+function M:is_running()
+    return not self.removed
+       and not self.pausing
+end
+
+---获取经过的时间
+---@return number
+function M:get_elapsed_time()
+    if self.removed then
+        return 0.0
+    end
+    if self.waking_up then
+        return (self.target_ms - self.start_ms - self.paused_ms) / 1000.0
+    end
+    if self.pausing then
+        return (self.paused_at - self.start_ms - self.paused_ms) / 1000.0
+    end
+    return (cur_ms - self.start_ms - self.paused_ms) / 1000.0
+end
+
+---获取初始计数
+---@return integer
+function M:get_init_count()
+    return self.count
+end
+
+---获取剩余时间
+---@return number
+function M:get_remaining_time()
+    if self.removed or self.waking_up then
+        return 0.0
+    end
+    if self.pausing then
+        return (self.target_ms - self.paused_at) / 1000.0
+    end
+    return (self.target_ms - cur_ms) / 1000.0
+end
+
+---设置剩余时间（不能在计时器到期时设置）
+---@param sec number
+function M:set_remaining_time(sec)
+    if self.removed or self.waking_up then
+        return
+    end
+    local delta = sec * 1000 - self:get_remaining_time() * 1000
+    self.target_ms = self.target_ms + delta
+    self.total_fixed_ms = self.total_fixed_ms + delta
+    self:set_time_out()
+end
+
+---获取剩余计数
+---@return integer
+function M:get_remaining_count()
+    if self.count <= 0 then
+        return -1
+    end
+    return self.count - self.runned_count
+end
+
+---设置剩余计数（设置为 <= 0 的数值将变为无次数限制）
+---@param count integer
+function M:set_remaining_count(count)
+    self.count = self.runned_count + count
+end
+
+---获取计时器周期
+---@return number
+function M:get_time_out_time()
+    return self.time
+end
+
+---设置计时器周期（从下个循环开始生效）
+---@param time number
+function M:set_time_out_time(time)
+    self.time = time
+    self.changed_time_out_time = true
+end
+
+---@return string?
+function M:get_include_name()
+    return self.include_name
+end
+
+-- 引擎脉冲：每 TICK_MS 推进一次虚拟时钟
+Timer.new_timer(TICK_MS, function ()
+    M.advance(TICK_MS)
+    return true
+end)
+
+local desk = {}
+
+---@param target_ms integer
+local function update_to(target_ms)
+    for ti = cur_ms, target_ms do
+        local queue = timer_queues[ti]
+        if queue then
+            cur_ms = ti
+            if queue.need_sort then
+                table.sort(queue, function (a, b)
+                    return a.id < b.id
+                end)
+            end
+            for i = 1, #queue do
+                desk[i] = queue[i]
+            end
+            timer_queues[ti] = nil
+            for i = 1, #queue do
+                local t = desk[i]
+                desk[i] = nil
+                t:wakeup()
+            end
         end
     end
+
+    cur_ms = target_ms
 end
 
-local function tick()
-    now_ms = now_ms + TICK_MS
-
-    local snapshot = {}
-    for i = 1, #timers do
-        snapshot[i] = timers[i]
-    end
-
-    for i = 1, #snapshot do
-        snapshot[i]:update(now_ms)
-    end
-    return true
+---等待时间后执行
+---@param timeout number
+---@param on_timer CloudTimer.OnTimer
+---@return CloudTimer
+function M.wait(timeout, on_timer)
+    return New 'CloudTimer' (timeout, 1, on_timer)
 end
 
-Timer.new_timer(TICK_MS, tick)
+---循环执行
+---@param timeout number
+---@param on_timer CloudTimer.OnTimer
+---@return CloudTimer
+function M.loop(timeout, on_timer)
+    return New 'CloudTimer' (timeout, 0, on_timer)
+end
 
----@class CloudTimer.API
-local M = {}
+---循环执行，可以指定最大次数
+---@param timeout number
+---@param count integer
+---@param on_timer CloudTimer.OnTimer
+---@return CloudTimer
+function M.loop_count(timeout, count, on_timer)
+    return New 'CloudTimer' (timeout, count, on_timer)
+end
 
----当前调度时刻（毫秒）
----@return integer
+---遍历所有的计时器，仅用于调试（可能会遍历到已经失效的）
+---@return fun():CloudTimer?
+function M.pairs()
+    local timers = {}
+    for _, timer in y3.util.sortPairs(M.all_timers) do
+        timers[#timers + 1] = timer
+    end
+    local i = 0
+    return function ()
+        i = i + 1
+        return timers[i]
+    end
+end
+
+--获取当前逻辑时间（毫秒）
+---@return number
 function M.clock()
-    return now_ms
+    return cur_ms
 end
 
----等待 time 秒后触发一次
----@param time number 秒
----@param on_timer fun(timer: CloudTimer, count: integer)
----@return CloudTimer
-function M.wait(time, on_timer)
-    return New 'CloudTimer' (time, 1, on_timer)
-end
-
----每 time 秒触发一次，直到 remove
----@param time number 秒
----@param on_timer fun(timer: CloudTimer, count: integer)
----@return CloudTimer
-function M.loop(time, on_timer)
-    return New 'CloudTimer' (time, 0, on_timer)
-end
-
----每 time 秒触发一次，共 count 次
----@param time number 秒
----@param count integer 次数
----@param on_timer fun(timer: CloudTimer, count: integer)
----@return CloudTimer
-function M.loop_count(time, count, on_timer)
-    return New 'CloudTimer' (time, count, on_timer)
+---推进虚拟时钟（脉冲与测试共用；测试可直接调用，不必起房间）
+---@param ms integer
+function M.advance(ms)
+    update_to(cur_ms + ms)
 end
 
 return M
