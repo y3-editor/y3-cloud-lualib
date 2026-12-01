@@ -19,6 +19,9 @@ M.uid = 0
 -- 合并窗口（秒）
 local FLUSH_INTERVAL = 0.1
 
+-- 新建单位的默认移速；属性本身由业务在 config.lua 里 attr_define
+local DEFAULT_MOVE_SPEED = 500
+
 local seq = 0
 
 ---@type table<integer, Unit>
@@ -56,7 +59,7 @@ end
 function M:__init(uid, data)
     self.uid = uid
     self.data = data
-    self:update_pos(data.x, data.y)
+    self:set_pos(data.x, data.y)
 end
 
 ---移除这个单位
@@ -105,7 +108,7 @@ function M:teleport(point)
     local x, y = point:get_x(), point:get_y()
     self.target_pos = nil
     self:mark_moving(false)
-    self:update_pos(x, y)
+    self:set_pos(x, y)
     self:push_command({ teleport = { x = x, y = y } })
 end
 
@@ -114,7 +117,7 @@ function M:stop()
     local x, y = self:get_xy()
     self.target_pos = nil
     self:mark_moving(false)
-    self:update_pos(x, y)
+    self:set_pos(x, y)
     self:push_command({ stop = true })
 end
 
@@ -149,6 +152,7 @@ function y3.unit.create(key, point, face, owner)
     cache[unit.uid] = unit
     created[unit.uid] = unit
     removed[unit.uid] = nil
+    unit:attr_set('移动速度', DEFAULT_MOVE_SPEED)
     return unit
 end
 

@@ -26,19 +26,55 @@ local speed_violation
 ---启用后云脚本会监控单位移动速度是否合法，但也意味着所有的传送功能也得由云脚本发起。
 ---你需要在回调中传入一个合法的移动速度（考虑到网络延迟可以略大一些）。
 ---当发生异常移速时会尝试将单位拉回（当然作弊者可以屏蔽掉拉回）。
----第二个回调会在移速异常时调用，你可以用来做记录。
 ---@param callback fun(unit: Unit): number?? 返回该单位的速度上限（单位/秒，容差自行乘入），返回 nil 表示该单位不校验
----@param on_violation? fun(unit: Unit, speed: number, limit: number) 移速异常时的回调
-function y3.unit.set_speed_limit_provider(callback, on_violation)
+function y3.unit.set_speed_limit_provider(callback)
     speed_limit_provider = callback
-    speed_violation = on_violation
+end
+
+---注册移速异常回调：每次异常都会调用一次，可以用来做记录；回调里抛错只记日志
+---@param callback? fun(unit: Unit, speed: number, limit: number)
+function y3.unit.on_speed_violation(callback)
+    speed_violation = callback
+end
+
+-- 移速属性对应的速度上限容差：上报采样与引擎帧错位、网络延迟都要留余量
+local MOVE_SPEED_TOLERANCE = 1.2
+
+---@type string?
+local move_speed_attr
+
+---把移速属性接到速度校验与位置刷新上：上限取属性值，属性变化时自动刷新位置基准
+---@param name string 移速属性名（需已 attr_define）
+---@param tolerance? number 上限容差倍数，缺省 1.2
+function y3.unit.set_move_speed_attr(name, tolerance)
+    move_speed_attr = name
+    local factor = tolerance or MOVE_SPEED_TOLERANCE
+    y3.unit.set_speed_limit_provider(function (unit)
+        return unit:attr_get(name) * factor
+    end)
+    for _, unit in pairs(y3.unit.all()) do
+        unit:watch_move_speed()
+    end
+end
+
+---监听移速属性变化并刷新位置基准；同一单位只挂一次
+---@param inst? Attribute.Instance 缺省用该单位自己的属性实例
+function M:watch_move_speed(inst)
+    if not move_speed_attr or self._move_speed_watch == move_speed_attr then
+        return
+    end
+    self._move_speed_watch = move_speed_attr
+    local target = inst or self:attr()
+    target:event(move_speed_attr, function ()
+        self:update_pos()
+    end)
 end
 
 ---记录当前位置与时间：唯一的位置写入点，同时作为速度校验的基准
 ---@param x number
 ---@param y number
 ---@param now? integer 毫秒，缺省用 y3.timer.clock()
-function M:update_pos(x, y, now)
+function M:set_pos(x, y, now)
     local new_pos = { x = x, y = y, t = now or y3.timer.clock() }
     self.last_pos = self.current_pos or new_pos
     self.current_pos = new_pos
@@ -71,13 +107,13 @@ end
 function M:accept_pos(x, y, now)
     local limit = speed_limit_provider and speed_limit_provider(self)
     if not limit then
-        self:update_pos(x, y, now)
+        self:set_pos(x, y, now)
         return true
     end
 
     local speed = self:get_client_speed(x, y, now)
     if speed == nil then
-        self:update_pos(x, y, now)
+        self:set_pos(x, y, now)
         return true
     end
 
@@ -95,8 +131,19 @@ function M:accept_pos(x, y, now)
         return false
     end
 
-    self:update_pos(x, y, now)
+    self:set_pos(x, y, now)
     return true
+end
+
+---移动速度变化后把位置基准截断到当前时刻；不经过速度校验，减速时不会被判超速拉回
+---@param now? integer 毫秒，缺省用 y3.timer.clock()
+function M:update_pos(now)
+    if not self.current_pos then
+        return
+    end
+    now = now or y3.timer.clock()
+    local x, y = self:get_xy(now)
+    self:set_pos(x, y, now)
 end
 
 ---@param is_moving boolean

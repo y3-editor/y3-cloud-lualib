@@ -167,6 +167,8 @@ local mod = player:attr_modify('金币', 100)   -- Attribute.Modifier：mod:upda
 
 `to_client` 为 true 的属性会 `recordTouch` 并进入全量与增量下发；为 false 的只留在云端。属性系统在首次 `system:instance()` 时才编译，所以 `attr_define` 必须在创建第一个玩家属性实例之前调用（放在 `cloud_script/config.lua`，由 `main.lua` 早于业务 require）。`exited` 只表示背后的用户退出，玩家属性照常计算与广播。
 
+**属性事件要自己驱动**：`Attribute.Instance:event(name, cb)` 只是把实例打进 `system.dirtySet`，真正的派发在 `System:updateEvent()` 里；客户端由引擎每帧调，云端没有这层，`y3/game/unit/unit_attr.lua` 自己用 `y3.timer.loop(0.05, ...)` 推——不推的话注册的回调永远不触发（实测踩过：移速变化后位置基准没刷新）。
+
 ## 8. 单位
 
 ```lua
@@ -197,8 +199,9 @@ unit:get_xy()             -- 同一位置的坐标，返回 x, y 两个数（性
 
 - 云端只接受一个 reporter（存活玩家中最小 `role_id`），1 s 心跳、3 s 超时重选，`seq` 单调去重
 - `start` 只作信号：起点用云端当前（= 上次结束）位置
-- 速度合理性校验是**可插拔**的：默认关闭；`y3.unit.set_speed_limit_provider(fn, on_violation)` 注册后，`fn(unit)` 返回该单位的速度上限（单位/秒，容差由 `fn` 自己乘入；返回 nil 表示跳过该单位），上报速度超过上限即丢弃并退回上一位置（每单位只 warn 一次），同时以 `on_violation(unit, speed, limit)` 回调外部做记录（每次异常都调，回调里抛错只 `Log.error`）。计算速度的采样窗口额外加 100 ms，避免边界落在帧上把正常移动误判成超速。**启用即接管位移**：所有传送必须由云脚本发起（`unit:teleport`），否则客户端本地瞬移会被判超速拉回
+- 速度合理性校验是**可插拔**的：默认关闭；`y3.unit.set_speed_limit_provider(fn)` 注册后，`fn(unit)` 返回该单位的速度上限（单位/秒，容差由 `fn` 自己乘入；返回 nil 表示跳过该单位），上报速度超过上限即丢弃并退回上一位置（每单位只 warn 一次）。异常记录走独立接口 `y3.unit.on_speed_violation(fn)`（`fn(unit, speed, limit)`，每次异常都调，回调里抛错只记日志；传 nil 取消）。计算速度的采样窗口额外加 100 ms，避免边界落在帧上把正常移动误判成超速。**启用即接管位移**：所有传送必须由云脚本发起（`unit:teleport`），否则客户端本地瞬移会被判超速拉回
 - 插值惰性求值：`get_pos(now?)` 返回 `Point`、`get_xy(now?)` 返回两个数，都用最近 3 个采样分段线性，超出最后采样时按最近速度沿目标方向外推；同一时刻结果缓存
+- 移速属性可直接接线：`y3.unit.set_move_speed_attr('移速', 容差=1.2)` 内部做两件事——以上限 `属性值 × 容差` 注册 `set_speed_limit_provider`，并给每个单位挂属性事件，移速变化时自动 `update_pos()`（重置校验基准，不过速度校验）。未用该接口时，移速变化（buff / 属性）后需要业务手动调 `unit:update_pos()`；减速时不刷新会因旧区间平均速度超新上限被误判超速拉回
 - 采样超过 1 s 没有更新即视为已停步（`STALE_MOVING_MS`）：客户端重开（`.rr` / 重载游戏）后会断上报，不这样处理云端会一直认为单位在寻路
 - 位置误差上界 ≈ `移动速度 × 采样间隔`（1000 速 / 200 ms ≈ 2 身位），依赖位置的判定要留容差；精确命中仍由客户端算
 

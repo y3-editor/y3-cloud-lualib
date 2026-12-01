@@ -5,6 +5,13 @@ local M = Class 'Unit'
 
 local system = y3.attribute.create()
 
+-- 属性事件（Instance:event）只在 System:updateEvent 里派发；客户端由引擎每帧驱动，云端没有，这里自己按固定节奏推
+local EVENT_INTERVAL = 0.05
+
+y3.timer.loop(EVENT_INTERVAL, function ()
+    system:updateEvent()
+end)
+
 ---@type table<string, true>
 local CLIENT_ATTRS = {}
 
@@ -17,6 +24,7 @@ function M:attr()
     end
     inst = system:instance(self)
     self.attr_instance = inst
+    self:watch_move_speed(inst)
     return inst
 end
 
