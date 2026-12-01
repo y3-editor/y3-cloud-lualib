@@ -249,6 +249,17 @@ unit:kill_by(killer)                         -- 标记死亡 + 清 remove_when_d
 - 未注册 `on_duplicate` 的默认：可叠层 → 旧 `add_stack(1)` + 新丢弃（返回旧）；不可叠层 → 旧移除（`on_remove(new)`）+ 新上场（返回新）
 - 计时：每 buff 自建 pulse / time 计时器（pulse 先建，同刻先跑 `on_pulse`）；`time` 到期自动移除
 - 单测：`cloud_script/unittest/buff_test.lua`
+- **客户端**：库只把下发转成对象并回调，没有任何默认表现（不建引擎魔法效果、不碰 UI）。业务侧用法：
+
+```lua
+local cloud_unit = y3.cloud.unit.get(unit)         -- 引擎单位 → Cloud.Unit（也可 get_by_uid(uid)）
+local list = cloud_unit and cloud_unit:get_buffs() -- 数组，新施加的在前
+cloud_unit:find_buff('灼烧')
+
+y3.cloud.unit.on_buff(function (cloud_unit, buff, removed) end)  -- 增删改都回调，参数都是对象
+buff.name / buff.stack / buff.duration
+buff:get_remaining()                               -- 本地推算倒计时，不用云端持续下发
+```
 
 ## 9. 玩家存档
 
