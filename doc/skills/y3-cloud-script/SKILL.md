@@ -54,6 +54,7 @@ description: >
 | `y3.player` | 玩家命名空间：静态接口 `y3.player.get(role_id)` / `y3.player.all()` / `y3.player.save_flush()` / `y3.player.save_all()`；实例方法在 `Player` 类上（含 `get_save()`） |
 | `y3.unit` | 单位命名空间：`y3.unit.create(key, point, face, owner)` / `get` / `all`、`$Unit.Sync` 广播、`y3.unit.attr_define` 注册单位属性 |
 | `y3.buff` | buff：`register(name, options)` 注册定义，`unit:add_buff` / `find_buff` / `each_buff` / `remove_buff` / `kill_by`，`buff:add_stack` / `set_remaining` / `remove` |
+| `y3.skill` | 技能：`register(name, options)` 注册定义，`unit:add_skill` / `find_skill` / `each_skill` / `remove_skill` / `cast_skill`，`skill:set_remaining` / `is_ready` / `remove`，`$Skill.Cast` 施法协议 |
 | `y3.event` | 事件与触发器：`trigger` / `event` / `eventManager` / `customEvent`（对应全局类 `Trigger` / `Event` / `EventManager` / `CustomEvent`）；`Player`、`Unit` 已继承 `CustomEvent`，可 `obj:event_on` / `obj:event_notify` / `obj:event_dispatch` |
 | `y3.gc` | 生命周期回收：`GCHost:bindGC(obj)` 把对象绑到宿主，宿主删除时一并删除；`y3.gc.host()` / `y3.gc.node(fn)` |
 | `y3.game` | 游戏逻辑命名空间（`y3/game/game.lua`）：环境判据 `is_prod()` / `is_debug()` / `allow_test()`；事件总线 `event_on(name, fn)` / `event_notify(name, ...)` / `emit` / `clear_reloadable()`；握手完成派发 `游戏-初始化` |
@@ -193,11 +194,12 @@ unit:get_xy()             -- 同一位置的坐标，返回 x, y 两个数（性
 | `remove` | `{ [uid] = true }` |
 | `attribute` | `{ [uid] = { [属性名] = 值 } }` |
 | `buff` | `{ set = { { uid, id, name, stack, remaining?, time? } }, remove = { { uid, id } } }`，只含 `to_client` 的 buff |
+| `skill` | `{ set = { { uid, name, target_type, cast_range?, cooldown, remaining, cost? } }, remove = { { uid, name } } }`，只含 `to_client` 的技能 |
 | `command` | `{ [uid] = { move_to = {x,y} } }` / `{ teleport = {...} }` / `{ stop = true }`，每次一条，按调用顺序到达 |
 
-`$Unit.GetAll` 返回的每个单位带 `buffs = { { id, name, stack, remaining?, time? }, ... }`（同样只含 `to_client`）。
+`$Unit.GetAll` 返回的每个单位带 `buffs = { { id, name, stack, remaining?, time? }, ... }` 与 `skills = { { name, target_type, cast_range?, cooldown, remaining, cost? }, ... }`（同样只含 `to_client`）。
 
-`buff` 字段由脏列表驱动：只有获得、失去、层数变化、显式改剩余时间（`set_remaining`）才进入下一窗口；剩余时间自然流逝不下发，由客户端按 `remaining` + 本地时钟倒计时。
+`buff` / `skill` 字段由脏列表驱动：buff 只有获得、失去、层数变化、显式改剩余时间（`set_remaining`）才进入下一窗口；技能只有增删、起冷却、显式改冷却才进入，且冷却剩余量化到 0.5 秒后比对，量化值变了才下发。剩余时间自然流逝不下发，由客户端按 `remaining` + 本地时钟倒计时。
 
 寻路段由客户端回传，协议 `$Unit.Pos.Report`（reporter → 云，notify）：
 
@@ -262,6 +264,62 @@ y3.cloud.unit.on_buff(function (cloud_unit, buff, removed) end)  -- 增删改都
 buff.name / buff.stack / buff.time
 buff:get_remaining()                               -- 本地推算倒计时，不用云端持续下发
 ```
+
+### 技能（y3.skill）
+
+```lua
+---@class Skill.火球术
+local M = y3.skill.register('火球术', {
+    target_type = 'unit',   -- 'none' | 'point' | 'unit'，缺省 'none'（忽略目标）
+    cast_range = 600,       -- 缺省不校验距离；<= 0 同样跳过
+    cooldown = 8,           -- 秒
+    cost = { 金币 = 100 },  -- 缺省不消耗
+    cost_from = 'player',   -- 'unit'（缺省，扣单位属性）| 'player'（扣归属玩家属性）
+    to_client = true,       -- 下发给客户端（$Unit.Sync.skill）
+})
+
+function M:on_create() end
+function M:on_check(ctx) return true end   -- 返回 false, reason 拒绝施法
+function M:on_cast(ctx) end                -- 校验通过、资源已扣、冷却已起之后
+
+unit:add_skill('火球术')            -- 返回实例；重名 nil,'exists'；未注册 nil,'no_def'
+unit:find_skill('火球术')
+for skill in unit:each_skill() do end
+unit:remove_skill('火球术', true)   -- true = 只移除 find_skill 那个
+unit:cast_skill('火球术', target)   -- 返回 ok, detail
+skill:set_remaining(3)              -- <= 0 立即就绪
+skill:get_remaining() / skill:get_cooldown() / skill:is_ready()
+skill:remove()
+```
+
+- 施法校验顺序：单位存活 → 技能存在 → 冷却 → 目标合法性 → 距离 → 资源 → 业务 `on_check`；失败不扣资源、不起冷却、不调 `on_cast`
+- 目标：`target_type = 'none'` 忽略目标；`'point'` 要求 `{ x, y }`；`'unit'` 要求 `{ uid }` 或 `Unit` 对象且该单位仍存在
+- 距离用云端权威位置（`unit:get_xy()`），客户端改不了；判定上限是 `cast_range + 200`，缓冲吸收客户端本地位置与云端插值的采样误差；`ctx` 结构 `{ skill, unit, owner, name, target }`
+- 冷却基准是 `y3.timer.clock()` 的逻辑毫秒，暂停时不推进
+- 失败原因码：`dead` / `no_skill` / `cooldown`(+`remaining`) / `no_target` / `bad_target` / `range`(+`distance`/`cast_range`) / `cost`(+`name`/`need`/`have`) / `rejected`(+`reason`)
+- 框架不做「失败进 1 秒冷却」，需要这个手感由客户端业务自己处理
+- 状态挂在单位的 `SkillManager` 上（`unit:skill_manager()`），与 buff 同构
+- **施法协议** `$Skill.Cast`（客户端 → 云，request）：`{ uid, name, target = { x, y } | { uid } }` → `{ ok = true, remaining }` / `{ ok = false, err, ... }`
+- **客户端**：库只把下发转成对象并回调，没有任何默认表现（不建引擎技能、不碰 UI）。业务侧用法：
+
+```lua
+local cloud_unit = y3.cloud.unit.get(unit)
+local list = cloud_unit and cloud_unit:get_skills()   -- 数组，按名称排序
+cloud_unit:find_skill('火球术')
+
+y3.cloud.unit.on_skill(function (cloud_unit, skill, removed) end)
+skill.name / skill.target_type / skill.cast_range / skill.cooldown / skill.cost
+skill:get_remaining()                                -- 本地推算倒计时
+
+y3.cloud.skill.on_success(function (cloud_unit, name, detail) end)
+y3.cloud.skill.on_fail(function (cloud_unit, name, detail) end)   -- detail.err 是原因码
+
+y3.cloud.skill.cast(cloud_unit, '火球术', { uid = target_uid }, function (ok, detail)
+    -- ok 为 false 时 detail.err 是原因码；成功时 detail.remaining 已写回本地技能
+end)
+```
+
+- `cast` 的应答先写回本地 `remaining`、再派发 `on_success` / `on_fail` 事件、最后调本次回调；传输失败也派发 `on_fail`（`detail.err` 为超时等错误）
 
 ## 9. 玩家存档
 

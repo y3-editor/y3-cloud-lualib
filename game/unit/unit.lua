@@ -8,9 +8,11 @@
 ---@field face? number
 ---@field owner? integer 归属玩家 role_id
 ---@field buffs? table[] to_client buff 快照（仅全量拉取时带）
+---@field skills? table[] to_client 技能快照（仅全量拉取时带）
 
 ---@class Unit: CustomEvent, GCHost
 ---@field _buff_manager? BuffManager
+---@field _skill_manager? SkillManager
 ---@field dead? boolean
 local M = Class 'Unit'
 Extends('Unit', 'CustomEvent')
@@ -37,6 +39,7 @@ local created = {}
 local removed = {}
 
 local BuffManager = require 'y3.game.buff.manager'
+local SkillManager = require 'y3.game.skill.manager'
 
 local function flush()
     local create_list = created
@@ -57,8 +60,20 @@ local function flush()
         end
     end
 
+    local skill_set, skill_remove = {}, {}
+    for _ = 1, SkillManager.dirty_size() do
+        local skill = SkillManager.take_dirty()
+        if skill then
+            local manager = skill.owner and skill.owner._skill_manager
+            if manager then
+                manager:collect_one(skill, skill_set, skill_remove)
+            end
+        end
+    end
+
     if not next(create_list) and not next(remove_list) and not next(attribute)
-       and #buff_set == 0 and #buff_remove == 0 then
+       and #buff_set == 0 and #buff_remove == 0
+       and #skill_set == 0 and #skill_remove == 0 then
         return
     end
 
@@ -76,6 +91,12 @@ local function flush()
         body.buff = {
             set = buff_set,
             remove = buff_remove,
+        }
+    end
+    if #skill_set > 0 or #skill_remove > 0 then
+        body.skill = {
+            set = skill_set,
+            remove = skill_remove,
         }
     end
 
@@ -97,6 +118,11 @@ function M:remove()
     local manager = self._buff_manager
     if manager then
         manager:clear()
+    end
+
+    local skill_manager = self._skill_manager
+    if skill_manager then
+        skill_manager:clear()
     end
 
     cache[self.uid] = nil
@@ -220,11 +246,75 @@ end
 
 y3.timer.loop(FLUSH_INTERVAL, flush)
 
+---取该单位的技能管理器（首次访问时创建）
+---@return SkillManager
+function M:skill_manager()
+    local manager = self._skill_manager
+    if not manager then
+        manager = New 'SkillManager' (self)
+        self._skill_manager = manager
+    end
+    return manager
+end
+
+---添加技能；同名已存在或定义未注册时返回失败
+---@param name string
+---@return Skill?
+---@return string? err 'exists' | 'no_def'
+function M:add_skill(name)
+    return self:skill_manager():add(name)
+end
+
+---找同名技能
+---@param name string
+---@return Skill?
+function M:find_skill(name)
+    return self:skill_manager():find(name)
+end
+
+---遍历技能（快照，已移除的不会返回）
+---@param name? string
+---@return fun():Skill?
+function M:each_skill(name)
+    return self:skill_manager():each(name)
+end
+
+---移除同名技能；only_one 为真时只移除 find_skill 返回的那个
+---@param name string
+---@param only_one? boolean
+function M:remove_skill(name, only_one)
+    self:skill_manager():remove_skill(name, only_one)
+end
+
+---施法：校验通过后扣资源、起冷却并执行 on_cast
+---@param name string
+---@param target? { x: number, y: number } | { uid: integer } | Unit
+---@return boolean ok
+---@return table detail
+function M:cast_skill(name, target)
+    local skill = self:find_skill(name)
+    if not skill then
+        return false, { err = 'no_skill' }
+    end
+    return skill:cast(target)
+end
+
+---to_client 技能的全量快照
+---@return table[]
+function M:get_skill_sync_list()
+    local manager = self._skill_manager
+    if not manager then
+        return {}
+    end
+    return manager:sync_list()
+end
+
 y3.client.rpc.register('$Unit.GetAll', function ()
     local units = {}
     for uid, unit in pairs(cache) do
         local data = unit:get_sync_data()
         data.buffs = unit:get_buff_sync_list()
+        data.skills = unit:get_skill_sync_list()
         units[uid] = data
     end
     return {
@@ -275,10 +365,16 @@ function y3.unit.clear()
         if manager then
             manager:clear()
         end
+
+        local skill_manager = unit._skill_manager
+        if skill_manager then
+            skill_manager:clear()
+        end
     end
     cache = {}
     created = {}
     removed = {}
-    -- 会话重置时客户端同步重置，积压的 buff 脏标记一并丢弃
+    -- 会话重置时客户端同步重置，积压的脏标记一并丢弃
     BuffManager.clear_dirty()
+    SkillManager.clear_dirty()
 end
