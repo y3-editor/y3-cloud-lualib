@@ -1,10 +1,46 @@
 -- 单位身上的 buff 管理器：持有 buff 列表与下发差量快照；Unit 上的同名 API 全部转发到这里
 
+local LinkedTable = require 'y3.tools.linked_table'
+
 ---@class BuffManager
 ---@field owner Unit
 ---@field buffs Buff[]
----@field sent table<integer, { name: string, stack: integer, remaining: number? }>
+---@field sent table<integer, true> 已下发给客户端的 buff id
 local M = Class 'BuffManager'
+
+-- 模块级脏队列（点调用，非实例方法）：跨单位汇总本轮变化过的 buff，
+-- 100ms 合并窗口只处理这些，避免每窗遍历全部单位与 buff
+---@type LinkedTable
+local dirty = LinkedTable.create()
+
+---把 buff 排入本轮待下发队列；同一窗口内重复置脏只入队一次
+---@param buff Buff
+function M.mark_dirty(buff)
+    if not dirty:has(buff) then
+        dirty:pushTail(buff)
+    end
+end
+
+---本轮待处理的 buff 数量
+---@return integer
+function M.dirty_size()
+    return dirty:getSize()
+end
+
+---取出一个待处理的 buff
+---@return Buff?
+function M.take_dirty()
+    local buff = dirty:getHead()
+    if buff ~= nil then
+        dirty:popHead()
+    end
+    return buff
+end
+
+---丢弃全部待处理项（会话重置）
+function M.clear_dirty()
+    dirty:reset()
+end
 
 ---@param owner Unit
 function M:__init(owner)
@@ -80,6 +116,9 @@ function M:add(name, options)
 
     buffs[#buffs + 1] = new
     xpcall(new.on_create, log.error, new)
+    if not new.removed then
+        new:mark_dirty()
+    end
     return new
 end
 
@@ -177,62 +216,40 @@ function M:clear()
     end
 end
 
----收集 to_client buff 的变化，写入本轮下发的 set / remove 列表
+---收集单个 buff 的变化（脏列表驱动，只处理本轮真正变化过的 buff）
+---@param buff Buff
 ---@param set_list table[]
 ---@param remove_list table[]
-function M:collect_changes(set_list, remove_list)
+function M:collect_one(buff, set_list, remove_list)
     local sent = self.sent
     local owner = self.owner
-    local seen
-    local buffs = self.buffs
 
-    for i = 1, #buffs do
-        local buff = buffs[i]
-        if not buff.removed and buff.def.to_client then
-            local remaining = buff.time and buff:get_remaining() or nil
-            if remaining then
-                -- 量化到 0.5 秒：flush 也是 0.1 秒一次，粒度太小会每个窗口都判变化
-                remaining = math.floor(remaining * 2 + 0.5) / 2
-                if remaining < 0 then
-                    remaining = 0
-                end
+    if buff.removed then
+        if sent[buff.id] then
+            sent[buff.id] = nil
+            -- 单位已被移除时客户端会跟着清，不再补发 remove
+            if y3.unit.get(owner.uid) == owner then
+                remove_list[#remove_list + 1] = { uid = owner.uid, id = buff.id }
             end
-
-            local prev = sent[buff.id]
-            if not prev
-               or prev.name ~= buff.name
-               or prev.stack ~= buff.stack
-               or prev.remaining ~= remaining then
-                set_list[#set_list + 1] = {
-                    uid = owner.uid,
-                    id = buff.id,
-                    name = buff.name,
-                    stack = buff.stack,
-                    remaining = remaining,
-                    duration = buff.time,
-                }
-                sent[buff.id] = { name = buff.name, stack = buff.stack, remaining = remaining }
-            end
-
-            seen = seen or {}
-            seen[buff.id] = true
         end
+        return
     end
 
-    local gone
-    for id in pairs(sent) do
-        if not seen or not seen[id] then
-            gone = gone or {}
-            gone[#gone + 1] = id
-        end
+    -- 剩余时间以计时器为准：无限时长的 buff 被 set_remaining 改成有限时，time 仍是 nil
+    local remaining = buff:get_remaining()
+    if remaining and remaining < 0 then
+        remaining = 0
     end
-    if gone then
-        for i = 1, #gone do
-            local id = gone[i]
-            sent[id] = nil
-            remove_list[#remove_list + 1] = { uid = owner.uid, id = id }
-        end
-    end
+
+    sent[buff.id] = true
+    set_list[#set_list + 1] = {
+        uid = owner.uid,
+        id = buff.id,
+        name = buff.name,
+        stack = buff.stack,
+        remaining = remaining,
+        time = buff.time,
+    }
 end
 
 ---to_client buff 的全量快照
@@ -249,7 +266,7 @@ function M:sync_list()
                 name = item.name,
                 stack = item.stack,
                 remaining = item.remaining,
-                duration = item.duration,
+                time = item.time,
             }
         end
     end

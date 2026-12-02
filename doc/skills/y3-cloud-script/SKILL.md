@@ -192,10 +192,12 @@ unit:get_xy()             -- 同一位置的坐标，返回 x, y 两个数（性
 | `create` | `{ [uid] = { key, x, y, face, owner } }` |
 | `remove` | `{ [uid] = true }` |
 | `attribute` | `{ [uid] = { [属性名] = 值 } }` |
-| `buff` | `{ set = { { uid, id, name, stack, remaining?, duration? } }, remove = { { uid, id } } }`，只含 `to_client` 的 buff |
+| `buff` | `{ set = { { uid, id, name, stack, remaining?, time? } }, remove = { { uid, id } } }`，只含 `to_client` 的 buff |
 | `command` | `{ [uid] = { move_to = {x,y} } }` / `{ teleport = {...} }` / `{ stop = true }`，每次一条，按调用顺序到达 |
 
-`$Unit.GetAll` 返回的每个单位带 `buffs = { { id, name, stack, remaining?, duration? }, ... }`（同样只含 `to_client`）。
+`$Unit.GetAll` 返回的每个单位带 `buffs = { { id, name, stack, remaining?, time? }, ... }`（同样只含 `to_client`）。
+
+`buff` 字段由脏列表驱动：只有获得、失去、层数变化、显式改剩余时间（`set_remaining`）才进入下一窗口；剩余时间自然流逝不下发，由客户端按 `remaining` + 本地时钟倒计时。
 
 寻路段由客户端回传，协议 `$Unit.Pos.Report`（reporter → 云，notify）：
 
@@ -257,7 +259,7 @@ local list = cloud_unit and cloud_unit:get_buffs() -- 数组，新施加的在�
 cloud_unit:find_buff('灼烧')
 
 y3.cloud.unit.on_buff(function (cloud_unit, buff, removed) end)  -- 增删改都回调，参数都是对象
-buff.name / buff.stack / buff.duration
+buff.name / buff.stack / buff.time
 buff:get_remaining()                               -- 本地推算倒计时，不用云端持续下发
 ```
 

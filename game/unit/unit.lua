@@ -36,6 +36,8 @@ local created = {}
 ---@type table<integer, true>
 local removed = {}
 
+local BuffManager = require 'y3.game.buff.manager'
+
 local function flush()
     local create_list = created
     local remove_list = removed
@@ -43,11 +45,15 @@ local function flush()
     removed = {}
 
     local attribute = y3.unit.attr_drain()
+
     local buff_set, buff_remove = {}, {}
-    for _, unit in pairs(cache) do
-        local manager = unit._buff_manager
-        if manager then
-            manager:collect_changes(buff_set, buff_remove)
+    for _ = 1, BuffManager.dirty_size() do
+        local buff = BuffManager.take_dirty()
+        if buff then
+            local manager = buff.owner and buff.owner._buff_manager
+            if manager then
+                manager:collect_one(buff, buff_set, buff_remove)
+            end
         end
     end
 
@@ -273,4 +279,6 @@ function y3.unit.clear()
     cache = {}
     created = {}
     removed = {}
+    -- 会话重置时客户端同步重置，积压的 buff 脏标记一并丢弃
+    BuffManager.clear_dirty()
 end

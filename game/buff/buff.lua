@@ -16,6 +16,8 @@
 ---@field [string] any
 local M = Class 'Buff'
 
+local Manager = require 'y3.game.buff.manager'
+
 local next_id = 0
 
 ---@param def Buff.Def
@@ -76,6 +78,14 @@ function M:is_valid()
     return not self.removed
 end
 
+---标记待下发；仅 to_client 的 buff 参与合并窗口
+---@package
+function M:mark_dirty()
+    if self.def.to_client then
+        Manager.mark_dirty(self)
+    end
+end
+
 ---剩余秒数；无限返回 nil
 ---@return number?
 function M:get_remaining()
@@ -97,6 +107,7 @@ function M:set_remaining(sec)
             self.timer_time:remove()
             self.timer_time = nil
         end
+        self:mark_dirty()
         return
     end
 
@@ -112,6 +123,7 @@ function M:set_remaining(sec)
             self:remove()
         end)
     end
+    self:mark_dirty()
 end
 
 ---加层（缺省 1），clamp 到 max_stack，返回实际层数
@@ -128,6 +140,7 @@ function M:add_stack(count)
     end
     if delta > 0 then
         self.stack = self.stack + delta
+        self:mark_dirty()
     end
 
     xpcall(self.on_stack, log.error, self, delta)
@@ -143,6 +156,7 @@ function M:remove(new_buff)
     self.removed = true
 
     self:cancel_timers()
+    self:mark_dirty()
 
     local manager = self.owner and self.owner._buff_manager
     local buffs = manager and manager.buffs
@@ -188,8 +202,8 @@ function M:get_sync_data()
         id = self.id,
         name = self.name,
         stack = self.stack,
-        remaining = self.time and self:get_remaining() or nil,
-        duration = self.time,
+        remaining = self:get_remaining(),
+        time = self.time,
     }
 end
 
