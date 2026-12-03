@@ -70,7 +70,7 @@ description: >
 -- 云脚本
 y3.client.rpc.register(method, function (player, data) return result end)
 y3.client.rpc.request(player, method, data, function (suc, result, err) end)
-y3.client.rpc.awaitRequest(player, method, data)   -- 协程内，返回 suc, result, err
+y3.client.rpc.await_request(player, method, data)   -- 协程内，返回 suc, result, err
 y3.client.rpc.notify(player, method, data)
 y3.client.rpc.broadcast(method, data)              -- 一次发送，平台广播给全房间
 ```
@@ -82,7 +82,7 @@ y3.client.rpc.broadcast(method, data)              -- 一次发送，平台广�
 - handler 返回值即应答体；抛错会转成 `e`
 - `broadcast` 用 `role_id = 0` 发一次即可：平台下行本身就是全房间广播，客户端收到的逐条都是同一份；实测 `0` / `-1` 都被接受，`nil` 报错，且此时客户端事件参数 `player` 为 nil，归属只能看 payload
 
-客户端对应 `y3.cloud.rpc.*`（`request` / `awaitRequest` / `notify` / `register`）。
+客户端对应 `y3.cloud.rpc.*`（`request` / `await_request` / `notify` / `register` / `local_request` / `local_notify` / `local_await_request`）。
 
 ## 4. 握手
 
@@ -113,7 +113,7 @@ RPC handler 在 `y3.await` 协程里执行，需要等待时直接 `y3.await.sle
 ```lua
 y3.await.call(function ()
     y3.await.sleep(0.2)
-    local ok, result, err = y3.client.rpc.awaitRequest(role_id, 'Client.Method', data)
+    local ok, result, err = y3.client.rpc.await_request(role_id, 'Client.Method', data)
 end)
 
 local timer = y3.timer.loop(0.1, function (t, count) end)

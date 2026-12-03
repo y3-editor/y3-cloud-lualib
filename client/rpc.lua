@@ -315,9 +315,7 @@ local function flush_send_queue()
 end
 
 -- 固定节奏驱动 flush：每个窗口给满预算，队列空时这个循环几乎零开销
-y3.timer.loop(SEND_WINDOW_MS / 1000, function ()
-    xpcall(flush_send_queue, log.error)
-end)
+y3.timer.loop(SEND_WINDOW_MS / 1000, flush_send_queue)
 
 ---@param role_id integer
 ---@param payload table
@@ -516,7 +514,7 @@ end
 ---@return boolean suc
 ---@return any data
 ---@return string? err
-function M.awaitRequest(player, method, data)
+function M.await_request(player, method, data)
     return y3.await.yield(function (resume)
         M.request(player, method, data, resume)
     end)
