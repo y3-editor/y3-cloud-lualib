@@ -40,7 +40,7 @@ description: >
 
 | 模块 | 用途 |
 |---|---|
-| `y3.config.debug` | 是否放行调试能力，默认按 `MsIsProdEnv()` 推断（正式环境 false） |
+| `y3.config.debug` | 是否放行调试能力，按 `MsIsEditorTest()` 推断（本地模拟服务与 QA 为 true，正式环境 false） |
 | `y3.client.rpc` | 与客户端通讯：请求 / 应答 / 通知 / 广播 |
 | `y3.client.handshake` | 握手：应答 `$Y3Cloud.Hello`（未就绪时挂起），就绪回调 |
 | `y3.await` | 协程异步：`call` / `yield` / `sleep` / `waitAll`（sleep 的 waker 已接 `y3.timer`） |
@@ -57,7 +57,7 @@ description: >
 | `y3.skill` | 技能：`register(name, options)` 注册定义，`unit:add_skill` / `find_skill` / `each_skill` / `remove_skill` / `cast_skill`，`skill:set_remaining` / `is_ready` / `remove`，`$Skill.Cast` 施法协议 |
 | `y3.event` | 事件与触发器：`trigger` / `event` / `eventManager` / `customEvent`（对应全局类 `Trigger` / `Event` / `EventManager` / `CustomEvent`）；`Player`、`Unit` 已继承 `CustomEvent`，可 `obj:event_on` / `obj:event_notify` / `obj:event_dispatch` |
 | `y3.gc` | 生命周期回收：`GCHost:bindGC(obj)` 把对象绑到宿主，宿主删除时一并删除；`y3.gc.host()` / `y3.gc.node(fn)` |
-| `y3.game` | 游戏逻辑命名空间（`y3/game/game.lua`）：环境判据 `is_prod()` / `is_debug()` / `allow_test()`；事件总线 `event_on(name, fn)` / `event_notify(name, ...)` / `emit` / `clear_reloadable()`；握手完成派发 `游戏-初始化` |
+| `y3.game` | 游戏逻辑命名空间（`y3/game/game.lua`）：环境判据 `is_prod()` / `is_editor_test()` / `is_debug()` / `allow_test()`；事件总线 `event_on(name, fn)` / `event_notify(name, ...)` / `emit` / `clear_reloadable()`；握手完成派发 `游戏-初始化` |
 | `y3.session` | 会话重置：`reset()` 清单位 / 玩家 / 挂起请求（**不清触发器与计时器**）；`$Y3Cloud.Reset` 处理，仅 `debug` |
 | `y3.reload` | 热重载（`y3/util/reload.lua`）：`include` 加载的模块可重载，`reload()` 重新执行；`.rd` 触发 |
 | `y3.class` | 类工具；`init.lua` 同时注入全局 `Class` / `New` / `Extends` / `Delete` / `IsValid` / `Type` / `Alias` / `IsInstanceOf` |
@@ -348,6 +348,18 @@ save.bag[1001] = true
 - `y3.develop.eval`：客户端 `y3.cloud.run(code, cb)` → 云脚本执行，返回第一个返回值；需 `y3.config.debug`
 - 客户端控制台 `~` 前缀：先检查 `y3.cloud.ready`，再调用 `y3.cloud.run` 并回显结果或错误
 - 日志统一用 `log.info/warn/error`（`cloud_script/y3/util/log.lua`，全局 `log`）：参数支持 `...`，逐个 `tostring` 后按制表符拼接，每个级别都返回拼好的文本，`error` / `critical` 返回带 `debug.traceback` 的完整文本（可直接当 `xpcall` handler）；引擎原生 `Log.*` 只在该库内部使用。`log.info` 经引擎 runtime 注入客户端 `log.info`（日志里表现为 `[ info][[string "<python>"]:5]: [mlscript]: [.\文件:行]:...`），再走 `y3.develop.helper.print` 到开发助手终端；`warn` **不转发**，判据以 `cloud_script/script_log` 为准（链路细节见 cloud-script-native 调试章节）
+
+### 运行环境（决定连哪个云脚本服务）
+
+| 启动方式 | 云脚本服务 | 说明 |
+|---|---|---|
+| 编辑器内启动 / 独立进程启动 | 本地模拟服务 | 可挂 LuaDebug；云端日志写 `cloud_script/script_log` |
+| **本地多开** | **QA 环境的线上服务器** | 启动即**自动上传**本地 `cloud_script/`；不挂 LuaDebug |
+| 正式上线 | 正式环境 | — |
+
+- **多开模式启动游戏会自动上传本地云脚本**，不需要单独的「上传云脚本」步骤（实测 2026-12-02）：改完云端代码直接多开跑一局即可
+- QA 上 `MsIsEditorTest() == true` ⇒ 云端 `y3.config.debug == true`：`$Develop.Eval`、`.rd`（`$Y3Cloud.Reload`）实测可用；LuaDebug 附加不上是平台限制，与 `debug` 无关
+- 本地 `cloud_script/script_log` 只记本地模拟服务的日志，线上不写；线上观测靠 `log.info`（转发到客户端日志，`warn` 不转发）与游戏表现
 
 ### 热重载（`.rd`）
 

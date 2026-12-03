@@ -33,9 +33,10 @@ local pending = {}
 ---@type table<string, fun(player: Player, data: any): any, string?>
 local handlers = {}
 
--- 平台下行本身会广播给房间内所有客户端，role_id 只是消息携带的目标玩家。
--- 实测：0 与 -1 都能被接受，nil 报错；客户端侧收到时事件参数 player 为 nil。
-local BROADCAST_ROLE_ID = 0
+-- 下行是房间级广播，role_id 只作消息携带的目标玩家；本地模拟服务把 0 当成「广播全房间」，
+-- 线上（QA）不投递 0 且会吞掉同批后续下行，所以广播统一用 -1（无具体玩家）。
+-- 客户端侧收到时事件参数 player 为 nil。
+local BROADCAST_ROLE_ID = -1
 
 ---@return integer
 local function next_id()
@@ -505,7 +506,7 @@ function M.notify(player, method, data)
     return send(role_id, { m = method, d = data })
 end
 
----向房间内所有客户端发通知：一次发送，由平台广播
+---向房间内所有客户端发通知：平台下行是房间级广播，一次发送即可
 ---@param method string
 ---@param data any
 ---@return boolean

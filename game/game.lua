@@ -13,6 +13,15 @@ function M.is_prod()
     return MsIsProdEnv() == true
 end
 
+---当前是否为编辑器测试环境（本地模拟服务）；接口不可用时按非测试环境处理
+---@return boolean
+function M.is_editor_test()
+    if type(MsIsEditorTest) ~= 'function' then
+        return false
+    end
+    return MsIsEditorTest() == true
+end
+
 ---是否允许调试能力（执行客户端下发的代码、GM 通道、调试探针等）
 ---@return boolean
 function M.is_debug()
