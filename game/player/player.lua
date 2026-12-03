@@ -88,6 +88,8 @@ RegisterEvent('_playerexit', function (_, role_id, _, reason)
         player.exited = true
         y3.game:event_notify('玩家-退出', player, reason)
     end, log.error)
+    -- 「玩家-退出」是业务改存档的最后机会：派发完再写档
+    xpcall(y3.player.save_exit, log.error, role_id)
 end)
 
 RegisterEvent('_playerjoin', function (_, role_id)

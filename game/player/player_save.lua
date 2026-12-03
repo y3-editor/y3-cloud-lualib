@@ -103,15 +103,16 @@ y3.game:event_on('玩家-加入', function (_, player)
     read(role_id)
 end)
 
-y3.game:event_on('玩家-退出', function (_, player)
-    local role_id = player.role_id
+---玩家退出时落档并冻结；由 `_playerexit` 在派发「玩家-退出」之后调用
+---@param role_id integer
+function y3.player.save_exit(role_id)
     local result = 'skip'
     if loaded[role_id] then
         result = write(role_id) and 'ok' or 'fail'
     end
     frozen[role_id] = true
     log.info('save: player exit, role=' .. tostring(role_id) .. ', ' .. result)
-end)
+end
 
 y3.game:event_on('游戏-房间结束', function ()
     y3.player.save_final()
