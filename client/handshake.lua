@@ -16,7 +16,7 @@ local fired_epoch = -1
 ---@type fun()[]
 local ready_callbacks = {}
 
----@return { version: string, debug: boolean }
+---@return { version: integer, debug: boolean }
 local function info()
     return {
         version = y3.version,

@@ -8,7 +8,7 @@ require 'y3.debugger'
 ---@class Y3
 y3 = {}
 
-y3.version = '0.1.0'
+y3.version = 261203
 
 ---@diagnostic disable-next-line: lowercase-global
 log = require 'y3.util.log'
@@ -79,5 +79,7 @@ y3.buff = require 'y3.game.buff'
 y3.skill = require 'y3.game.skill'
 
 require 'y3.develop'
+
+log.info('LuaLib版本：', y3.version)
 
 return y3
