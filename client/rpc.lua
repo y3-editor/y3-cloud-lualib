@@ -186,13 +186,7 @@ local function unpack_payload(raw)
 end
 
 --[[
-下行统一走队列 + 主线程发送，原因有两个：
-
-1. 线上引擎在协程内调 MsSendMlEvent 会丢包（本地 exe 已修，线上未修）。dispatch 把
-   handler 与 respond 都放在 y3.await.call（协程）里，于是握手后连续发出的几条应答
-   会整批丢失——表现为 $Player.GetAll / $Unit.GetAll 请求超时，而每秒一条的 $Develop.Stats
-   正常。实测同 tick 连发 4 条，客户端只收到第 1 条。
-2. 所有下行按时间窗口限速（每 SEND_WINDOW_MS 毫秒最多 SEND_LIMIT 字节）。
+下行统一走队列，按时间窗口限速（每 SEND_WINDOW_MS 毫秒最多 SEND_LIMIT 字节）。
 
 做法：send 只入队，主线程的 timer 每 100ms 给满一次预算并尽量多发；单条超预算的报文
 就地切片，本轮发不完的片留到下一轮，因此同组保持连续、不会与其他报文交错。

@@ -358,7 +358,7 @@ save.bag[1001] = true
 | 正式上线 | 正式环境 | — |
 
 - **多开模式启动游戏会自动上传本地云脚本**，不需要单独的「上传云脚本」步骤（实测 2026-12-02）：改完云端代码直接多开跑一局即可
-- QA 上 `MsIsEditorTest() == true` ⇒ 云端 `y3.config.debug == true`：`$Develop.Eval`、`.rd`（`$Y3Cloud.Reload`）实测可用；LuaDebug 附加不上是平台限制，与 `debug` 无关
+- QA 上 `MsIsEditorTest() == true` ⇒ 云端 `y3.config.debug == true`：`$Develop.Eval`、`.rd`（`$Y3Cloud.Reload`）可用；LuaDebug 不能附加（平台限制）
 - 本地 `cloud_script/script_log` 只记本地模拟服务的日志，线上不写；线上观测靠 `log.info`（转发到客户端日志，`warn` 不转发）与游戏表现
 
 ### 热重载（`.rd`）
