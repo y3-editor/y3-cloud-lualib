@@ -36,6 +36,25 @@ local function write(role_id)
     return true
 end
 
+---解码存档：优先二进制序列化，失败则按老版本 JSON 存档解析
+---@param role_id integer
+---@param raw string
+---@return table?
+local function decode_archive(role_id, raw)
+    local ok, decoded = pcall(seri.decode, raw)
+    if ok and type(decoded) == 'table' then
+        return decoded
+    end
+
+    ok, decoded = pcall(y3.json.decode, raw)
+    if ok and type(decoded) == 'table' then
+        log.info('save: legacy json archive, role=' .. tostring(role_id))
+        return decoded
+    end
+
+    return nil
+end
+
 ---@param role_id integer
 local function read(role_id)
     if loaded[role_id] and not frozen[role_id] then
@@ -59,8 +78,8 @@ local function read(role_id)
         return
     end
 
-    local ok, decoded = pcall(seri.decode, raw)
-    if not ok or type(decoded) ~= 'table' then
+    local decoded = decode_archive(role_id, raw)
+    if not decoded then
         log.warn('save: invalid archive, no write performed, role=' .. tostring(role_id))
         broken[role_id] = true
         saves[role_id] = data or {}
