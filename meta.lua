@@ -249,3 +249,15 @@ MlRoomErrorCode = {
     ItemNotEnough = 13,
     ItemNotUse = 14,
 }
+
+---@class Game: CustomEvent
+---@field event_notify fun(self: Game, event_name: '游戏-初始化')
+---@field event_notify fun(self: Game, event_name: '游戏-房间结束', reason: string)
+---@field event_notify fun(self: Game, event_name: '玩家-加入', player: Player)
+---@field event_notify fun(self: Game, event_name: '玩家-退出', player: Player, reason: string)
+---@field event_notify fun(self: Game, event_name: '单位-死亡', unit: Unit, source: Unit?)
+---@field event_on fun(self: Game, event_name: '游戏-初始化', callback: fun(trg: Trigger)): Trigger
+---@field event_on fun(self: Game, event_name: '游戏-房间结束', callback: fun(trg: Trigger, reason: string)): Trigger
+---@field event_on fun(self: Game, event_name: '玩家-加入', callback: fun(trg: Trigger, player: Player)): Trigger
+---@field event_on fun(self: Game, event_name: '玩家-退出', callback: fun(trg: Trigger, player: Player, reason: string)): Trigger
+---@field event_on fun(self: Game, event_name: '单位-死亡', callback: fun(trg: Trigger, unit: Unit, source: Unit?)): Trigger

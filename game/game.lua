@@ -53,13 +53,6 @@ function M:event_on(...)
     return trg
 end
 
----触发工程事件（通知模式，回调按注册顺序执行）
----@param event_name string
----@param ... any
-function M:emit(event_name, ...)
-    self:event_notify(event_name, ...)
-end
-
 ---注销由 include 模块注册的订阅；热重载前调用，重载后模块会重新注册
 function M.clear_reloadable()
     local kept = {}

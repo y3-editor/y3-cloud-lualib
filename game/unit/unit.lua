@@ -235,7 +235,7 @@ function M:kill_by(source)
 
     self:buff_manager():remove_when_die()
 
-    y3.game:emit('单位-死亡', self, source)
+    y3.game:event_notify('单位-死亡', self, source)
 end
 
 ---to_client buff 的全量快照
