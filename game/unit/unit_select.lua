@@ -1,4 +1,4 @@
--- 单位选取器：链式接口对齐客户端 y3.selector（in_range / 条件过滤 / count / sort_type / pick）
+-- 单位选取器：接口与客户端 y3.selector 对齐（in_range / 条件过滤 / count / sort_type / pick）
 -- 粗筛走 y3/tools/spatial_hash：位置只在 Unit:set_pos 写入时同步进索引，命中后再按权威坐标精过滤与排序
 -- 模块返回值是索引维护接口，只给 unit_pos / unit 内部调用
 
@@ -31,7 +31,7 @@ function API.clear_index()
     hash:clear()
 end
 
----@class Unit.Selector
+---@class Selector
 ---@field _x? number 选取中心 x（排序与粗筛都用它）
 ---@field _y? number 选取中心 y
 ---@field _radius? number
@@ -42,9 +42,9 @@ end
 ---@field _include_dead? boolean
 ---@field _count? integer
 ---@field _sort_type? integer
-local M = Class 'Unit.Selector'
+local M = Class 'Selector'
 
----@enum(key) Unit.Selector.SortType
+---@enum(key) Selector.SortType
 local SORT_TYPE = {
     ['由近到远'] = 0,
     ['由远到近'] = 1,
@@ -127,7 +127,7 @@ function M:count(count)
 end
 
 -- 选项 - 排序方式（缺省 由近到远）；距离相同时按 uid 升序，保证结果稳定
----@param st Unit.Selector.SortType
+---@param st Selector.SortType
 ---@return self
 function M:sort_type(st)
     self._sort_type = SORT_TYPE[st] or st
@@ -225,10 +225,13 @@ function M:ipairs()
     return ipairs(self:pick())
 end
 
+---@class Selector.API
+y3.selector = {}
+
 ---创建云端单位选取器
----@return Unit.Selector
-function y3.unit.select()
-    return New 'Unit.Selector' ()
+---@return Selector
+function y3.selector.create()
+    return New 'Selector' ()
 end
 
 return API
