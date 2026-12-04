@@ -4,6 +4,9 @@
 ---@class Unit
 local M = Class 'Unit'
 
+-- 选取器持有单位空间索引，位置写入时同步过去
+local index = require 'y3.game.unit.unit_select'
+
 -- 客户端上报速度校验：上报速度超过速度上限即判为非法采样
 -- 上限由外部通过 y3.unit.set_speed_limit_provider 提供（容差自己乘进去），不设置时不做速度校验
 
@@ -79,6 +82,7 @@ function M:set_pos(x, y, now)
     self.last_pos = self.current_pos or new_pos
     self.current_pos = new_pos
     self._pos_cache = nil
+    index.update_index(self, x, y)
 end
 
 ---客户端上报速度（单位/秒），无基准或时间差为 0 时返回 nil

@@ -18,6 +18,9 @@ local M = Class 'Unit'
 Extends('Unit', 'CustomEvent')
 Extends('Unit', 'GCHost')
 
+-- 选取器持有单位空间索引，单位移除 / 会话重置时同步摘除
+local index = require 'y3.game.unit.unit_select'
+
 ---@type integer
 M.uid = 0
 
@@ -125,6 +128,7 @@ function M:remove()
         skill_manager:clear()
     end
 
+    index.remove_index(self)
     cache[self.uid] = nil
     created[self.uid] = nil
     removed[self.uid] = true
@@ -374,6 +378,7 @@ function y3.unit.clear()
     cache = {}
     created = {}
     removed = {}
+    index.clear_index()
     -- 会话重置时客户端同步重置，积压的脏标记一并丢弃
     BuffManager.clear_dirty()
     SkillManager.clear_dirty()
