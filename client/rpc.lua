@@ -111,30 +111,31 @@ local MAX_PARTS = 255
 ---@field received integer 已连续收到的最大序号
 ---@field at number
 
----@type table<integer, Client.Rpc.Group>
+---@type table<string, Client.Rpc.Group>
 local groups = {}
 
----收齐的分片组逐个拼接；flush 保证同组连续发送，正常情况不会有多组并行
+---@param role_id integer
 ---@param raw string
 ---@return string?
 ---@return boolean pending 是否只是分片未收齐（不是错误）
-local function feed_chunk(raw)
+local function feed_chunk(role_id, raw)
     local now = y3.timer.clock()
 
     -- 顺手清掉超时未收齐的组，避免半截报文长期驻留
-    for gid, g in pairs(groups) do
+    for key, g in pairs(groups) do
         if now - g.at > CHUNK_TIMEOUT_MS then
-            groups[gid] = nil
-            log.warn('y3.client.rpc: chunk group timeout, gid=' .. gid)
+            groups[key] = nil
+            log.warn('y3.client.rpc: chunk group timeout, group=' .. key)
         end
     end
 
     local gid = tonumber(raw:sub(2, 3), 16)
     local index = tonumber(raw:sub(4, 5), 16)
     local total = tonumber(raw:sub(6, 7), 16)
+    local key = role_id .. ':' .. (gid or 0)
     if not gid or not index or not total or total < 1 or total > MAX_PARTS
         or index < 1 or index > total then
-        groups[gid or 0] = nil
+        groups[key] = nil
         return nil, false
     end
 
@@ -142,20 +143,20 @@ local function feed_chunk(raw)
 
     if index == 1 then
         if total == 1 then
-            groups[gid] = nil
+            groups[key] = nil
             return body, false
         end
-        groups[gid] = { total = total, parts = { body }, received = 1, at = now }
+        groups[key] = { total = total, parts = { body }, received = 1, at = now }
         return nil, true
     end
 
-    local g = groups[gid]
+    local g = groups[key]
     if not g then
         return nil, true
     end
     if g.total ~= total or index ~= g.received + 1 then
-        groups[gid] = nil
-        log.warn('y3.client.rpc: chunk dropped, gid=' .. gid .. ', index=' .. index)
+        groups[key] = nil
+        log.warn('y3.client.rpc: chunk dropped, group=' .. key .. ', index=' .. index)
         return nil, false
     end
 
@@ -163,20 +164,21 @@ local function feed_chunk(raw)
     g.received = index
     g.at = now
     if index == total then
-        groups[gid] = nil
+        groups[key] = nil
         return table.concat(g.parts, '', 1, total), false
     end
     return nil, true
 end
 
 ---喂入一条原始报文（已脱引号）
+---@param role_id integer
 ---@param raw string
 ---@return table?
 ---@return boolean pending
-local function unpack_payload(raw)
+local function unpack_payload(role_id, raw)
     raw = raw:gsub('\\/', '/')
     if #raw > HEAD_BYTES and raw:sub(1, 1) == HEAD_MARK and raw:sub(HEAD_BYTES, HEAD_BYTES) == HEAD_SEP then
-        local text, pending = feed_chunk(raw)
+        local text, pending = feed_chunk(role_id, raw)
         if text == nil then
             return nil, pending
         end
@@ -422,7 +424,7 @@ local function on_message(role_id, evalue)
         return
     end
 
-    local payload, pending = unpack_payload(evalue:sub(2, -2))
+    local payload, pending = unpack_payload(role_id, evalue:sub(2, -2))
     if payload == nil then
         if not pending then
             log.warn('y3.client.rpc: invalid message, role=' .. tostring(role_id))
