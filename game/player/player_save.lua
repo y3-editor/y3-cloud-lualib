@@ -104,6 +104,20 @@ function M:get_save()
     return saves[self.role_id]
 end
 
+---该玩家的存档是否已加载完成且未损坏
+---@param role_id integer
+---@return boolean
+function y3.player.save_ready(role_id)
+    return loaded[role_id] == true and not broken[role_id]
+end
+
+---该玩家是否已退出（存档已冻结）
+---@param role_id integer
+---@return boolean
+function y3.player.save_frozen(role_id)
+    return frozen[role_id] == true
+end
+
 ---写档所有未冻结的存档并清空标记
 function y3.player.save_final()
     for role_id in pairs(saves) do
