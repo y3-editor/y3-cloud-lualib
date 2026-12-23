@@ -173,7 +173,7 @@ y3.game:event("键盘-按下", "SPACE", function()
 end)
 ```
 
-客户端发送接口接收 Lua 表，无需编码；云脚本回调的 `evalue` 是字符串，需解码，回复需编码成字符串。客户端事件的 `mlscript_event_data` 由 Y3 封装为可按字段访问的对象，无需再解码，也不能假定其 `type()` 是 `table`。
+客户端发送接口接收 Lua 表，无需编码；云脚本回调的 `evalue` 是字符串，需解码，回复需编码成字符串。客户端事件的 `mlscript_event_data` 类型随云端 `MsSendMlEvent` 发来的内容变化：发 JSON 对象则客户端收到 `table`，发 JSON 字符串字面量则收到 `string`（引号被引擎剥掉），不能假定其 `type()` 固定。
 
 云脚本的下行消息会广播给房间内所有客户端，而不是只发给目标玩家；收到消息后要用事件里的玩家字段判断是不是发给自己的，例如 `if data.player ~= 本机玩家 then return end`。
 
