@@ -73,9 +73,6 @@ end
 
 RegisterEvent('_roomloaded', function (_, _, _, player_guids)
     xpcall(function ()
-        if type(player_guids) ~= 'table' then
-            return
-        end
         for _, role_id in ipairs(player_guids) do
             y3.player.get(role_id)
         end
