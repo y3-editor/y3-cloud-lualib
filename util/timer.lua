@@ -279,8 +279,6 @@ Timer.new_timer(TICK_MS, function ()
     return true
 end)
 
-local desk = {}
-
 ---@param target_ms integer
 local function update_to(target_ms)
     for ti = cur_ms, target_ms do
@@ -292,14 +290,9 @@ local function update_to(target_ms)
                     return a.id < b.id
                 end)
             end
-            for i = 1, #queue do
-                desk[i] = queue[i]
-            end
             timer_queues[ti] = nil
             for i = 1, #queue do
-                local t = desk[i]
-                desk[i] = nil
-                t:wakeup()
+                queue[i]:wakeup()
             end
         end
     end

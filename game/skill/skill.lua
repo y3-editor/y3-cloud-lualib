@@ -1,6 +1,6 @@
 -- 技能实例基类：冷却状态、施法校验链与结算
 
----@class Skill.CastContext
+---@class (shape) Skill.CastContext
 ---@field skill Skill
 ---@field unit Unit 施法单位
 ---@field owner? Player 施法单位的归属玩家
@@ -161,7 +161,6 @@ function M:cast(target)
         ---@type Unit?
         local target_unit
         if IsInstanceOf(target, 'Unit') then
-            ---@cast target Unit
             target_unit = target
         elseif type(target) == 'table' and target.uid then
             target_unit = y3.unit.get(target.uid)

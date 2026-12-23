@@ -196,7 +196,7 @@ end
 
 ---@class Client.Rpc.Send
 ---@field role_id integer
----@field body? string 线上字节串（不含引号）；分片后置空
+---@field body string 线上字节串（不含引号）；分片后置为空字符串
 ---@field method string?
 ---@field parts? string[] 切好的分片（首次 flush 时生成）
 ---@field part_index? integer 已发出的片数
@@ -293,7 +293,7 @@ local function flush_send_queue()
             else
                 item.parts = parts
                 item.part_index = 0
-                item.body = nil
+                item.body = ''
                 progressed = true
             end
         elseif #item.body > limit then

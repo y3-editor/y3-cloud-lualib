@@ -3,11 +3,15 @@
 -- 云脚本运行环境类型声明。仅供 IDE 补全 / 静态检查，运行时不要 require 本文件。
 -- 新增 API 调用后顺手补声明；完整签名以官方《云脚本参考项目》的 meta.lua / ms_api.lua 为准。
 
+--- 本局玩家 ID 序列
+---@class PlayerGuids: userdata
+---@field [integer] integer
+
 --- 注册事件
 ---@param event_name string 事件名（自定义事件名不要以 _ 开头，该前缀是系统事件）
 ---@param callback function 回调函数
 ---@return integer 事件唯一 id
----@type fun(event_name: "_roomloaded", callback: fun(event_idx: integer, role_id: integer, event_name: string, player_guids: userdata)) : integer
+---@type fun(event_name: "_roomloaded", callback: fun(event_idx: integer, role_id: integer, event_name: string, player_guids: PlayerGuids)) : integer
 function RegisterEvent(event_name, callback) end
 ---@type fun(event_name: "_roomover", callback: fun(event_idx: integer, role_id: integer, event_name: string, reason: string)): integer
 function RegisterEvent(event_name, callback) end
