@@ -89,7 +89,6 @@ function M:of_player(player)
     if type(player) == 'number' then
         self._owner = player
     else
-        ---@cast player -integer
         self._owner = player:get_id()
     end
     return self
@@ -139,7 +138,6 @@ end
 function M:pick()
     local x, y = self._x, self._y
     assert(x, '必须先用 in_range / in_rect 设置选取区域')
-    ---@cast x number
     ---@cast y number
 
     local out = {}
