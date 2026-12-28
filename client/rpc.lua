@@ -30,7 +30,7 @@ local seq = 0
 ---@type table<integer, { callback: fun(suc: boolean, data: any, err: string?)?, timer_id: integer? }>
 local pending = {}
 
----@type table<string, fun(player: Player, data: any): any, string?>
+---@type table<string, fun(player: Player, data: any, id: integer?): any, string?>
 local handlers = {}
 
 -- 下行是房间级广播，role_id 只作消息携带的目标玩家；本地模拟服务把 0 当成「广播全房间」，
