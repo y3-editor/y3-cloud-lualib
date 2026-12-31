@@ -180,6 +180,7 @@ function M:resume()
         return
     end
     self.pausing = false
+    ---@cast self.paused_at number?~
     local paused_ms = cur_ms - self.paused_at
     self.paused_ms = self.paused_ms + paused_ms
     self.total_fixed_ms = self.total_fixed_ms + paused_ms
@@ -205,6 +206,7 @@ function M:get_elapsed_time()
         return (self.target_ms - self.start_ms - self.paused_ms) / 1000.0
     end
     if self.pausing then
+        ---@cast self.paused_at number?~
         return (self.paused_at - self.start_ms - self.paused_ms) / 1000.0
     end
     return (cur_ms - self.start_ms - self.paused_ms) / 1000.0
@@ -223,6 +225,7 @@ function M:get_remaining_time()
         return 0.0
     end
     if self.pausing then
+        ---@cast self.paused_at number?~
         return (self.target_ms - self.paused_at) / 1000.0
     end
     return (self.target_ms - cur_ms) / 1000.0
